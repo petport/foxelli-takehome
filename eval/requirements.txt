@@ -1,0 +1,3 @@
+# Core evaluation suite runs on the Python 3.10+ standard library with zero mandatory external dependencies.
+# Optional test runner (suite also runs via `python3 -m unittest discover -s eval/tests`):
+pytest>=7.4
