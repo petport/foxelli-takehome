@@ -1,0 +1,134 @@
+{
+  "series": "Bound to the Demon King",
+  "episode": "Episode 06",
+  "versions": [
+    {
+      "version": 1,
+      "video": "v1.mp4",
+      "notes": []
+    },
+    {
+      "version": 2,
+      "video": "v2.mp4",
+      "notes": [
+        {
+          "time": 5.58,
+          "timecode": "0:05.6",
+          "text": "shouldnt the friend observe Sara first and THEN say the phrase about her standing in the hall?"
+        },
+        {
+          "time": 22.31,
+          "timecode": "0:22.3",
+          "text": "there you are? who? how the viewer should understand whats happening"
+        },
+        {
+          "time": 26.5,
+          "timecode": "0:26.5",
+          "text": "his Do not is not landing properly. we do not understand why he is saying do not?"
+        },
+        {
+          "time": 74.34,
+          "timecode": "1:14.3",
+          "text": "not clear what is happening. that the compass reacts to where Sera is. and that this guy is walking there"
+        },
+        {
+          "time": 76.68,
+          "timecode": "1:16.7",
+          "text": "this frame does not do nothing. unecessary frame"
+        },
+        {
+          "time": 79.49,
+          "timecode": "1:19.5",
+          "text": "insert a filler frame of her reaction to him asking to dance"
+        },
+        {
+          "time": 91.33,
+          "timecode": "1:31.3",
+          "text": "insert his face close up and the mysterious smirk he usually have, this half smile and his eyes burning"
+        },
+        {
+          "time": 95.07,
+          "timecode": "1:35.1",
+          "text": "she looks like a different character here in these dancing scenes"
+        },
+        {
+          "time": 99.28,
+          "timecode": "1:39.3",
+          "text": "they are not dancing, it breaks the logic"
+        },
+        {
+          "time": 106.6,
+          "timecode": "1:46.6",
+          "text": "lets change the phrase to this\n\nYou knew what this ring costs me. Since the first night. (beat) You should have told me."
+        },
+        {
+          "time": 114.55,
+          "timecode": "1:54.6",
+          "text": "the dialogue always from a side is not landing the emotion very well. we want to see their micro emotions, them close to each other, small filler frames etc. now it feels a bit dry"
+        },
+        {
+          "time": 117.51,
+          "timecode": "1:57.5",
+          "text": "not clear that the ring pulses. looks very usual"
+        },
+        {
+          "time": 119.7,
+          "timecode": "1:59.7",
+          "text": "not clear why it went dark and then back to light in the next frame again"
+        },
+        {
+          "time": 129.05,
+          "timecode": "2:09.0",
+          "text": "this part also not clear what is happening"
+        },
+        {
+          "time": 131.7,
+          "timecode": "2:11.7",
+          "text": "still not clear"
+        },
+        {
+          "time": 140.89,
+          "timecode": "2:20.9",
+          "text": "not a good frame"
+        }
+      ]
+    },
+    {
+      "version": 3,
+      "video": "v3.mp4",
+      "notes": [
+        {
+          "time": 114.59,
+          "timecode": "1:54.6",
+          "text": "on the VO lets make her look at him, studying his face as if she would be little by little falling in love."
+        },
+        {
+          "time": 117.0,
+          "timecode": "1:57.0",
+          "text": "there must be a bigger pause in between the VO and the next phrases she speaks. the VO must land better and have its moment."
+        },
+        {
+          "time": 126.0,
+          "timecode": "2:06.0",
+          "text": "lets do front face POV of Malafis when he is saying this last phrase before showing his hand wrapping around her waist"
+        }
+      ]
+    },
+    {
+      "version": 4,
+      "video": "v4.mp4",
+      "notes": [
+        {
+          "time": 135.64,
+          "timecode": "2:15.6",
+          "text": "lets remove this frame"
+        }
+      ]
+    },
+    {
+      "version": 5,
+      "video": "v5.mp4",
+      "notes": []
+    }
+  ]
+}

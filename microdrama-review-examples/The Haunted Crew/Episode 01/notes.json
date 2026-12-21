@@ -1,0 +1,212 @@
+{
+  "series": "The Haunted Crew",
+  "episode": "Episode 01",
+  "versions": [
+    {
+      "version": 1,
+      "video": "v1.mp4",
+      "notes": []
+    },
+    {
+      "version": 2,
+      "video": "v2.mp4",
+      "notes": [
+        {
+          "time": 1.82,
+          "timecode": "0:01.8",
+          "text": "not sure about the opening frame. the \"ghost\" does not look very good."
+        },
+        {
+          "time": 5.62,
+          "timecode": "0:05.6",
+          "text": "two wide shots in a row. not very interesting to watch. not clear. try to use wide shots to the minimum"
+        },
+        {
+          "time": 7.03,
+          "timecode": "0:07.0",
+          "text": "this frame. we add his name but actually do not introduce him properly. we didn't see his face, or anything like that."
+        },
+        {
+          "time": 11.16,
+          "timecode": "0:11.2",
+          "text": "the elongated sentance on screen does not look good. \nname should be larger then the role bellow the name"
+        },
+        {
+          "time": 12.94,
+          "timecode": "0:12.9",
+          "text": "here it is not clear which character we are introducing as well."
+        },
+        {
+          "time": 16.12,
+          "timecode": "0:16.1",
+          "text": "whats the purpose of this frame"
+        },
+        {
+          "time": 18.69,
+          "timecode": "0:18.7",
+          "text": "camera angle jumps from front to back too fast. front frame is way too short, it is unnecessary or should be longer"
+        },
+        {
+          "time": 18.81,
+          "timecode": "0:18.8",
+          "text": "this is the room? - which room? they are not at any door. and there are multiple doors infront of them"
+        },
+        {
+          "time": 20.55,
+          "timecode": "0:20.5",
+          "text": "what angle this is? is this someones camera? who is shooting with the camera then? not clear"
+        },
+        {
+          "time": 24.8,
+          "timecode": "0:24.8",
+          "text": "what box? they are just walking in the hallway,"
+        },
+        {
+          "time": 26.62,
+          "timecode": "0:26.6",
+          "text": "nothing is clear with this frame. what is happeing, what box. nothing"
+        },
+        {
+          "time": 29.35,
+          "timecode": "0:29.4",
+          "text": "when he is saying this phrase, looking at camera being intalled, does not visually communicate what he is saying. \nwhen he says \"polite house so far\" - better visuals would be him observing the room"
+        },
+        {
+          "time": 31.38,
+          "timecode": "0:31.4",
+          "text": "nothing is in center of this frame."
+        },
+        {
+          "time": 33.82,
+          "timecode": "0:33.8",
+          "text": "frame does not land well. too fast"
+        },
+        {
+          "time": 37.17,
+          "timecode": "0:37.2",
+          "text": "not clear whos camera is filming here"
+        },
+        {
+          "time": 40.76,
+          "timecode": "0:40.8",
+          "text": "many \"back\" frames. do not add to the storry"
+        },
+        {
+          "time": 42.5,
+          "timecode": "0:42.5",
+          "text": "multiple wide frames one after another."
+        },
+        {
+          "time": 43.57,
+          "timecode": "0:43.6",
+          "text": "not clear what this is, whoes hands this is. etc. missing clear visual communication"
+        },
+        {
+          "time": 46.59,
+          "timecode": "0:46.6",
+          "text": "whoes camera is shooting? there were not \"communication\" in the episode when we see Elias camera, and when it is operators camera."
+        },
+        {
+          "time": 47.5,
+          "timecode": "0:47.5",
+          "text": "moving from reaction too fast."
+        },
+        {
+          "time": 48.04,
+          "timecode": "0:48.0",
+          "text": "what s this???"
+        },
+        {
+          "time": 51.18,
+          "timecode": "0:51.2",
+          "text": "frame sequence is off. does not flow together"
+        },
+        {
+          "time": 52.54,
+          "timecode": "0:52.5",
+          "text": "is this the right intonation for the phrase he is saying???"
+        },
+        {
+          "time": 53.16,
+          "timecode": "0:53.2",
+          "text": "suddenly she goes through the door. although we didnt see any door in the frame, not clear"
+        },
+        {
+          "time": 55.11,
+          "timecode": "0:55.1",
+          "text": "what letter...?"
+        },
+        {
+          "time": 55.56,
+          "timecode": "0:55.6",
+          "text": "not clear what door slammed. thta this is the same room"
+        },
+        {
+          "time": 58.62,
+          "timecode": "0:58.6",
+          "text": "not clear what camera we are lookiing at. this was not established during the episode"
+        },
+        {
+          "time": 61.35,
+          "timecode": "1:01.3",
+          "text": "hey part very fast and does not land well."
+        },
+        {
+          "time": 62.01,
+          "timecode": "1:02.0",
+          "text": "Maras movement too short and does not add to the story"
+        },
+        {
+          "time": 62.47,
+          "timecode": "1:02.5",
+          "text": "need a smoother ghost entrance into the frame."
+        },
+        {
+          "time": 64.41,
+          "timecode": "1:04.4",
+          "text": "nothing is in center of the frame. not interesting to watch"
+        },
+        {
+          "time": 66.81,
+          "timecode": "1:06.8",
+          "text": "ghost too sharp., does not look realistic."
+        },
+        {
+          "time": 69.2,
+          "timecode": "1:09.2",
+          "text": "wide then zoom frame should be here to communicate what's happening. now she is gripping her throat but its not clear why."
+        },
+        {
+          "time": 72.14,
+          "timecode": "1:12.1",
+          "text": "nt clear what this is what is being shown"
+        },
+        {
+          "time": 73.42,
+          "timecode": "1:13.4",
+          "text": "nothing is clear"
+        },
+        {
+          "time": 74.83,
+          "timecode": "1:14.8",
+          "text": "no emotions.."
+        },
+        {
+          "time": 77.22,
+          "timecode": "1:17.2",
+          "text": "why he took the monitor whats the purpose of this frame? what it must communicate?"
+        },
+        {
+          "time": 86.82,
+          "timecode": "1:26.8",
+          "text": "ending too weak. needs to be much stronger, not a bit too casual"
+        }
+      ]
+    },
+    {
+      "version": 3,
+      "video": "v3.mp4",
+      "notes": []
+    }
+  ]
+}
