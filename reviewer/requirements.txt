@@ -1,0 +1,17 @@
+# Core video/image/audio processing
+opencv-python-headless>=4.9.0
+numpy>=1.26.0
+Pillow>=10.0.0
+imageio-ffmpeg>=0.5.1
+
+# HTTP & schema validation
+requests>=2.31.0
+jsonschema>=4.21.0
+
+# Multimodal VLM & ASR providers (optional; REST fallback works with requests)
+google-genai>=1.0.0
+openai>=1.40.0
+faster-whisper>=1.0.0
+
+# Testing
+pytest>=8.0.0
