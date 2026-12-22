@@ -1,1 +1,186 @@
-tasks: []
+tasks:
+- id: multimodal-review-engine
+  title: Build multi-pass video decomposition and AI episode review engine
+  description: 'Implement a standalone Python video perception and review package
+    strictly under `reviewer/` (`reviewer/schema.py`, `reviewer/decompose.py`, `reviewer/audio.py`,
+    `reviewer/analyzers.py`, `reviewer/pipeline.py`, `reviewer/cli.py`, `reviewer/requirements.txt`,
+    `reviewer/tests/`). Operate on a single uploaded MP4 file with no external metadata
+    required: (1) decompose video via FFmpeg/OpenCV into shot boundaries, shot durations,
+    motion/optical-flow metrics, high-res keyframes, and adjacent shot-pair comparison
+    grids; (2) extract audio track metrics (loudness/LUFS jumps, silence/pause cadence,
+    abrupt cut discontinuities, and timestamped ASR transcript); (3) run specialized
+    multimodal passes targeting character consistency (clustering recurring faces/outfits
+    across shots), cross-shot continuity & dialogue-visual alignment, visual defects/OCR
+    legibility, audio/delivery quality, and microdrama pacing/story structure (opening
+    3s hook, dead filler shots, consecutive wide shots, ending payoff); (4) run a
+    critic/deduplication pass that calibrates confidence, eliminates low-actionability
+    false positives, snaps timestamps to exact shot moments, and outputs the shared
+    JSON schema `{"duration": float, "cost_usd": float, "elapsed_seconds": float,
+    "issues": [{"time": float, "timecode": "M:SS.s", "category": "character_consistency|continuity|visual_defects|audio|story",
+    "severity": "critical|minor", "description": str}]}`. Acceptance criteria: CLI
+    `python -m reviewer.cli <video.mp4> -o <out.json>` works end-to-end, unit tests
+    verify shot/audio decomposition and schema compliance without network calls when
+    mocked, and cost/latency telemetry is recorded.'
+  status: done
+  complexity: heavy
+  source: auto_discovered
+  plan_approved: false
+  depends_on: []
+  created_at: '2026-12-21T20:11:11Z'
+  updated_at: '2026-12-21T22:52:08Z'
+  autonomy: L2
+  conversation_id: 794c5830-437e-4beb-9896-d75737174d77
+  review_notes: 'Merge review resolved: approved via dashboard'
+- id: strategist-eval-benchmark
+  title: Build ground-truth strategist note benchmark and version-diff harness
+  description: "Implement an automated evaluation and benchmarking suite strictly\
+    \ under `eval/` (`eval/dataset.py`, `eval/matcher.py`, `eval/version_diff.py`,\
+    \ `eval/runner.py`, `eval/report.py`, `eval/requirements.txt`, `eval/tests/`)\
+    \ against `microdrama-review-examples/*/Episode */notes.json`. Scope: (1) load\
+    \ all 5 example episodes and their versioned cuts (`v1.mp4`..`v5.mp4`) and normalize\
+    \ the 143 strategist notes (including replies); (2) accept review predictions\
+    \ in the shared JSON format (`issues: [{time, timecode, category, severity, description}]`)\
+    \ either from precomputed JSON files or by invoking an arbitrary review command/callable\
+    \ (`reviewer.cli` when present); (3) match predicted issues to ground-truth notes\
+    \ using bipartite timecode-window (`\xB13.0s` / same-shot) + semantic similarity\
+    \ / LLM-judge scoring to compute the rubric metrics from `AI_Episode_Reviewer_Test_Task.pdf`:\
+    \ Issues Found / Recall (40% weight), False Positive Rate (25% weight), Timecode\
+    \ MAE & hit-rate (10% weight), and Cost/Speed summary (10% weight), broken down\
+    \ by episode and category; (4) include a cross-cut check verifying that issues\
+    \ detected on annotated early cuts (`v1`/`v2`) decrease on clean final cuts (`v3`\u2013\
+    `v5`); (5) generate a concise Markdown scorecard suitable for the final 1-page\
+    \ accuracy write-up. Acceptance criteria: deterministic unit tests in `eval/tests/`\
+    \ cover dataset parsing, bipartite matching, edge cases (e.g. `0:60.0` malformed\
+    \ timecodes in `notes.json`), and report generation."
+  status: done
+  complexity: standard
+  source: auto_discovered
+  plan_approved: false
+  depends_on: []
+  created_at: '2026-12-21T20:11:11Z'
+  updated_at: '2026-12-21T22:52:07Z'
+  autonomy: L2
+  conversation_id: 0ba6cc70-bf76-4c56-b7c5-02f1d2139a43
+  review_notes: 'Merge review resolved: approved via dashboard'
+- id: episode-inspector-webapp
+  title: Build Upload-Review-Inspect vertical video web application
+  description: 'Implement the minimal web application required by `AI_Episode_Reviewer_Test_Task.pdf`
+    strictly under `web/` (`web/server.py`, `web/adapter.py`, `web/static/index.html`,
+    `web/static/app.js`, `web/static/styles.css`, `web/requirements.txt`, `web/tests/`).
+    Scope: (1) FastAPI backend supporting MP4 upload (`POST /api/reviews`), background/async
+    review job status & result retrieval (`GET /api/reviews/{id}`), and HTTP range-request
+    video streaming (`GET /api/reviews/{id}/video`); (2) clean pluggable `ReviewEngineAdapter`
+    in `web/adapter.py` that dynamically invokes `reviewer.pipeline` / `reviewer.cli`
+    when available and supports a deterministic fixture/mock backend for standalone
+    testing; (3) responsive browser UI tailored for 9:16 vertical microdramas featuring
+    drag-and-drop video upload, progress indicator, side-by-side issue list displaying
+    `timecode`, `category`, `severity` (`critical` or `minor`), and one-sentence `description`,
+    category/severity filters, visual markers on the video timeline, and click-to-seek/pause
+    at the exact timestamp of any selected issue. Acceptance criteria: automated API
+    and static-contract tests in `web/tests/` pass in sandbox mode covering upload,
+    job lifecycle, schema validation, and byte-range video serving.'
+  status: done
+  complexity: standard
+  source: auto_discovered
+  plan_approved: false
+  depends_on: []
+  created_at: '2026-12-21T20:11:11Z'
+  updated_at: '2026-12-21T22:52:05Z'
+  autonomy: L2
+  conversation_id: 36e05374-8bf1-4730-8849-3e6e5cd1a82e
+  review_notes: 'Merge review resolved: approved via dashboard'
+- id: unified-integration-deploy-writeup
+  title: Integrate review stack, cloud deployment config, and 1-page empirical write-up
+  description: 'Merge existing branches `harvester/multimodal-review-engine`, `harvester/strategist-eval-benchmark`,
+    and `harvester/episode-inspector-webapp` into a unified runnable repository and
+    complete Deliverables 1, 2, and 3 from `AI_Episode_Reviewer_Test_Task.pdf`. Concrete
+    scope and target files: (1) strip tracked `__pycache__/*.pyc` artifacts and harden
+    `.gitignore`; (2) verify and wire `web/adapter.py` (`EpisodeReviewPipeline` &
+    `review_episode` resolution, cost/latency telemetry passthrough) with `reviewer/pipeline.py`
+    and `eval/runner.py`, covered by cross-package end-to-end tests in `tests/test_e2e_stack.py`
+    exercising real `.mp4` decoding via GStreamer/FFmpeg; (3) add unified packaging
+    and deployment artifacts (`pyproject.toml`, root `requirements.txt`, `Dockerfile`
+    with `ffmpeg`/`gstreamer1.0-tools` + FastAPI/Uvicorn, `.dockerignore`, `docker-compose.yml`,
+    `render.yaml`); (4) write root `README.md` documenting setup, local & Docker execution,
+    environment variables, CLI usage, and evaluation; (5) add `scripts/run_benchmark_report.py`
+    to execute real video decomposition & review benchmarking on `microdrama-review-examples/`
+    and author `APPROACH_AND_ACCURACY.md` (strictly <=1 page / ~500 words) covering
+    video perception architecture, approaches tried that did not work, empirical recall/false-positive/timecode
+    metrics on the example episodes, and remaining failure modes. Acceptance criteria:
+    all `reviewer/tests`, `eval/tests`, `web/tests`, and `tests/test_e2e_stack.py`
+    pass, and all three PDF deliverables are complete.'
+  status: done
+  complexity: standard
+  source: auto_discovered
+  plan_approved: false
+  depends_on: []
+  created_at: '2026-12-22T00:15:31Z'
+  updated_at: '2026-12-22T08:07:01Z'
+  autonomy: L2
+  conversation_id: c5387001-1ee3-4db9-967f-70338978a695
+  review_notes: Merged 6 commits into main
+- id: series-memory-cast-grounding
+  title: Build series bible, cast reference matcher, and cross-episode memory bank
+  description: 'Implement a standalone series memory and visual cast grounding package
+    strictly under `series_memory/` (`series_memory/__init__.py`, `series_memory/bible.py`,
+    `series_memory/cast_matcher.py`, `series_memory/memory_bank.py`, `series_memory/checker.py`,
+    `series_memory/cli.py`, `series_memory/tests/`) addressing the cross-episode challenge
+    in `microdrama-review-examples/README.md`. Scope: (1) parse `<Series>/series.json`
+    (`bible`, `non_negotiables`, `visual_style`, `characters`, `reference_images`)
+    and scan `<Series>/cast/*.jpg`, reconciling editor filename variations (case differences,
+    multi-look numbered files such as `siren 2.jpg`, `officer1 2.jpg`, `creature1..5.jpg`,
+    `HALLORAN.jpg`) to canonical character records and extracting Pillow perceptual/color/crop
+    descriptors; (2) implement a persistent `SeriesMemoryBank` that records character
+    visual descriptors, wardrobe/prop motifs, and speaking-tone rules from reviewed
+    episodes (validated on `Bound to the Demon King` Episode 04 -> Episode 06) and
+    supports zero-metadata series auto-matching when only a bare `.mp4` is provided;
+    (3) implement `SeriesConsistencyChecker` and CLI `python -m series_memory.cli
+    <video.mp4> [--series-dir <dir>] [--memory-db <path>] [--base-review <review.json>]
+    -o <out.json>` that decodes keyframes via GStreamer/FFmpeg (with pluggable VLM
+    client + deterministic offline visual drift detector) to flag cast face/wardrobe
+    mismatches and bible non-negotiable violations in the shared issue schema (`time`,
+    `timecode`, `category`, `severity`, `description`). Acceptance criteria: deterministic
+    unit and dataset tests in `series_memory/tests/` verify fuzzy cast matching across
+    all 4 example series, Ep 04 -> Ep 06 memory persistence, and schema compliance.'
+  status: done
+  complexity: standard
+  source: auto_discovered
+  plan_approved: false
+  depends_on: []
+  created_at: '2026-12-22T00:15:31Z'
+  updated_at: '2026-12-22T08:06:52Z'
+  autonomy: L2
+  conversation_id: c2b2878a-d2a8-4271-99b8-64ca367d9692
+  review_notes: 'Merge review resolved: Merged series-memory-cast-grounding into main'
+- id: cut-alignment-note-tracker
+  title: Build visual cut-to-cut timeline aligner and note resolution tracker
+  description: 'Implement a standalone video cut-comparison and note-propagation package
+    strictly under `cut_tracker/` (`cut_tracker/__init__.py`, `cut_tracker/timeline.py`,
+    `cut_tracker/aligner.py`, `cut_tracker/resolution.py`, `cut_tracker/cli.py`, `cut_tracker/tests/`)
+    solving the multi-cut tracking problem defined in `microdrama-review-examples/README.md`
+    (''Later cuts often fix the issue, move the moment or remove it. Keeping track
+    of that is the problem the tool is meant to solve''). Scope: (1) decode versioned
+    `.mp4` cuts (`v1.mp4`..`v5.mp4`) via GStreamer (`gst-launch-1.0`/`gst-discoverer-1.0`)
+    or `ffmpeg` + Pillow to extract timestamped frame perceptual hashes (dHash + spatial
+    HSV histograms) and shot boundaries; (2) implement monotonic dynamic-programming
+    / Smith-Waterman timeline alignment in `cut_tracker/aligner.py` mapping `vN.mp4`
+    -> `vM.mp4` segments into `unchanged` (with time shift delta_t), `modified` (re-rendered
+    shot in place), `deleted` (trimmed/removed shot), and `inserted` (new shot); (3)
+    map strategist `notes.json` or AI review `issues` from `vN` onto `vM` in `cut_tracker/resolution.py`,
+    classifying each note as `fixed_by_deletion`, `fixed_by_modification`, `shifted_unresolved`
+    (with projected new timecode in `vM`), or `persisting_unchanged`; (4) expose CLI
+    `python -m cut_tracker.cli <old_cut.mp4> <new_cut.mp4> --notes <notes_or_review.json>
+    -o <report.json> [--markdown <report.md>]`. Acceptance criteria: unit and real-media
+    tests in `cut_tracker/tests/` verify synthetic trim/insert/modify alignment and
+    accurately track real edit shifts/removals on `microdrama-review-examples/` cuts
+    in sandbox mode.'
+  status: done
+  complexity: standard
+  source: auto_discovered
+  plan_approved: false
+  depends_on: []
+  created_at: '2026-12-22T00:15:31Z'
+  updated_at: '2026-12-22T08:06:52Z'
+  autonomy: L2
+  conversation_id: 62dfcf91-c248-4379-8051-d048433d09f0
+  review_notes: 'Merge review resolved: Merged cut-alignment-note-tracker into main'
