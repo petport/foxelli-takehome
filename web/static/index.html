@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Episode Reviewer — 9:16 Microdrama Inspector</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-badge">9:16 QC</span>
+        <div>
+          <h1 class="brand-title">AI Episode Reviewer</h1>
+          <p class="brand-subtitle">Upload, review, and inspect vertical microdrama cuts</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span id="episode-meta-pill" class="meta-pill" hidden></span>
+        <button id="new-upload-btn" type="button" class="btn btn-secondary" hidden>
+          Upload Another Cut
+        </button>
+      </div>
+    </header>
+
+    <div id="error-banner" class="error-banner" role="alert" hidden>
+      <span id="error-message"></span>
+      <button id="dismiss-error-btn" type="button" class="error-dismiss" aria-label="Dismiss error">&times;</button>
+    </div>
+
+    <main class="main-content">
+      <!-- Upload & Async Review Progress Section -->
+      <section id="upload-section" class="upload-section" aria-label="Upload episode">
+        <div
+          id="dropzone"
+          class="dropzone"
+          tabindex="0"
+          role="button"
+          aria-label="Drag and drop MP4 episode video or click to browse"
+        >
+          <input
+            id="file-input"
+            type="file"
+            accept="video/mp4,.mp4"
+            hidden
+          />
+          <div class="dropzone-phone-icon" aria-hidden="true">
+            <div class="phone-frame-glyph">
+              <span>9:16</span>
+            </div>
+          </div>
+          <h2 class="dropzone-title">Drop vertical episode MP4 here</h2>
+          <p class="dropzone-hint">
+            or <span class="dropzone-link">browse from your computer</span> &middot; 1–2 min microdrama cut (.mp4)
+          </p>
+        </div>
+
+        <div
+          id="progress-panel"
+          class="progress-panel"
+          role="status"
+          aria-live="polite"
+          hidden
+        >
+          <div class="progress-header">
+            <span id="progress-filename" class="progress-filename">episode.mp4</span>
+            <span id="progress-percent" class="progress-percent">0%</span>
+          </div>
+          <div
+            id="progress-bar"
+            class="progress-track"
+            role="progressbar"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow="0"
+          >
+            <div id="progress-fill" class="progress-fill" style="width: 0%"></div>
+          </div>
+          <p id="progress-stage" class="progress-stage">Uploading episode...</p>
+        </div>
+      </section>
+
+      <!-- Side-by-Side 9:16 Video Player & Strategist Issue Inspector -->
+      <section id="inspector-workspace" class="inspector-workspace" aria-label="Episode inspector" hidden>
+        <!-- Left Column: 9:16 Vertical Video Stage + Marker Timeline -->
+        <div id="player-column" class="player-column">
+          <div class="vertical-stage-card">
+            <div class="vertical-video-frame">
+              <video
+                id="episode-video"
+                class="episode-video"
+                playsinline
+                preload="metadata"
+                controls
+              ></video>
+            </div>
+
+            <div id="timeline-container" class="timeline-container">
+              <div class="timeline-toolbar">
+                <button id="play-pause-btn" type="button" class="btn-transport" aria-label="Play or pause video">
+                  Play
+                </button>
+                <div class="timecode-readout">
+                  <span id="current-timecode">0:00.0</span>
+                  <span class="timecode-sep">/</span>
+                  <span id="total-duration">0:00.0</span>
+                </div>
+                <span id="active-issue-indicator" class="active-issue-indicator">Click any note or pin to seek</span>
+              </div>
+
+              <div
+                id="timeline-track"
+                class="timeline-track"
+                role="slider"
+                tabindex="0"
+                aria-label="Episode timeline with issue markers"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                aria-valuenow="0"
+              >
+                <div class="timeline-rail">
+                  <div id="timeline-progress" class="timeline-progress" style="width: 0%"></div>
+                  <div id="timeline-playhead" class="timeline-playhead" style="left: 0%"></div>
+                </div>
+                <div id="timeline-markers" class="timeline-markers" aria-label="Issue timeline markers"></div>
+              </div>
+
+              <div class="timeline-legend">
+                <span class="legend-item"><i class="legend-dot legend-critical"></i> Critical</span>
+                <span class="legend-item"><i class="legend-dot legend-minor"></i> Minor</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Column: Filterable Side-by-Side Issue List -->
+        <aside id="issues-column" class="issues-column" aria-label="Detected issues">
+          <div class="issues-header">
+            <div class="issues-title-row">
+              <h2 class="issues-heading">Review Notes</h2>
+              <div class="summary-badges">
+                <span class="summary-chip">Total <strong id="count-total">0</strong></span>
+                <span class="summary-chip summary-critical">Critical <strong id="count-critical">0</strong></span>
+                <span class="summary-chip summary-minor">Minor <strong id="count-minor">0</strong></span>
+              </div>
+            </div>
+
+            <div class="filters-bar" aria-label="Issue filters">
+              <div class="filter-group">
+                <span class="filter-label">Severity</span>
+                <div id="severity-filters" class="filter-pills" role="group" aria-label="Filter by severity">
+                  <button type="button" class="filter-pill is-active" data-severity="all">All</button>
+                  <button type="button" class="filter-pill" data-severity="critical">Critical</button>
+                  <button type="button" class="filter-pill" data-severity="minor">Minor</button>
+                </div>
+              </div>
+
+              <div class="filter-group">
+                <span class="filter-label">Category</span>
+                <div id="category-filters" class="filter-pills" role="group" aria-label="Filter by category">
+                  <button type="button" class="filter-pill is-active" data-category="all">All</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div id="issue-list" class="issue-list" role="list" aria-label="Timecoded issue list"></div>
+
+          <div id="issues-empty-state" class="issues-empty-state" hidden>
+            <p id="issues-empty-text">No issues match the selected filters.</p>
+            <button id="reset-filters-btn" type="button" class="btn btn-secondary">Reset Filters</button>
+          </div>
+        </aside>
+      </section>
+    </main>
+  </div>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
