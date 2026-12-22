@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: microdrama-episode-reviewer
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: starter
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: REVIEW_ENGINE_MODE
+        value: auto
+      - key: REVIEW_PROVIDER
+        value: auto
+      - key: EPISODE_REVIEW_STORAGE_DIR
+        value: /tmp/episode_inspector_uploads
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false

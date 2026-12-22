@@ -1,0 +1,32 @@
+services:
+  episode-reviewer:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "${PORT:-8000}:8000"
+    environment:
+      PORT: "8000"
+      HOST: "0.0.0.0"
+      REVIEW_ENGINE_MODE: "${REVIEW_ENGINE_MODE:-auto}"
+      REVIEW_PROVIDER: "${REVIEW_PROVIDER:-auto}"
+      REVIEW_MODEL: "${REVIEW_MODEL:-}"
+      REVIEW_ASR_PROVIDER: "${REVIEW_ASR_PROVIDER:-auto}"
+      REVIEW_MIN_CONFIDENCE: "${REVIEW_MIN_CONFIDENCE:-0.55}"
+      REVIEW_MAX_COST_USD: "${REVIEW_MAX_COST_USD:-}"
+      GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
+      GOOGLE_API_KEY: "${GOOGLE_API_KEY:-}"
+      OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
+      EPISODE_REVIEW_STORAGE_DIR: "/tmp/episode_inspector_uploads"
+    volumes:
+      - episode_uploads:/tmp/episode_inspector_uploads
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+
+volumes:
+  episode_uploads:
