@@ -71,11 +71,19 @@ def extract_audio_wav(video_path: str, out_wav_path: str, sample_rate: int = 160
 
     gst = find_gstreamer()
     if gst:
-        cmd = [
+        # Demux only audio_0 for MP4/MOV containers so an unlinked high-bitrate video
+        # pad never stalls decodebin's internal multiqueue on large 1080p episodes.
+        qtdemux_cmd = [
             gst,
             "-q",
             "filesrc",
             f"location={Path(video_path).resolve()}",
+            "!",
+            "qtdemux",
+            "name=demux",
+            "demux.audio_0",
+            "!",
+            "queue",
             "!",
             "decodebin",
             "!",
@@ -90,9 +98,19 @@ def extract_audio_wav(video_path: str, out_wav_path: str, sample_rate: int = 160
             "filesink",
             f"location={out.resolve()}",
         ]
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
-        if proc.returncode == 0 and out.exists() and out.stat().st_size > 44:
-            return str(out)
+        try:
+            proc = subprocess.run(
+                qtdemux_cmd,
+                capture_output=True,
+                text=True,
+                timeout=90,
+                check=False,
+            )
+            if proc.returncode == 0 and out.exists() and out.stat().st_size > 44:
+                return str(out)
+        except subprocess.TimeoutExpired:
+            logger.warning("GStreamer qtdemux audio extraction timed out on %s", video_path)
+            return None
 
     return None
 

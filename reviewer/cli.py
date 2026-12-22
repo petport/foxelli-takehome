@@ -8,7 +8,15 @@ import logging
 import sys
 from pathlib import Path
 
-from reviewer.pipeline import EpisodeReviewPipeline, PipelineConfig
+from reviewer.pipeline import EpisodeReviewPipeline, PipelineConfig, review_episode
+
+__all__ = [
+    "EpisodeReviewPipeline",
+    "PipelineConfig",
+    "build_parser",
+    "main",
+    "review_episode",
+]
 
 
 def build_parser() -> argparse.ArgumentParser:

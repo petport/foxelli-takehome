@@ -1021,29 +1021,74 @@ class VideoDecomposer:
         sample_dir.mkdir(parents=True, exist_ok=True)
         out_pattern = str(sample_dir / "frame_%05d.jpg")
         fps_int = max(1, int(round(self.sample_fps)))
+        scale_pipeline: list[str] = []
+        if (
+            metadata.width > 0
+            and metadata.height > 0
+            and metadata.height > self.keyframe_max_height
+        ):
+            target_h = (self.keyframe_max_height // 2) * 2
+            target_w = max(2, (int(round(metadata.width * target_h / metadata.height)) // 2) * 2)
+            scale_pipeline = [
+                "videoscale",
+                "!",
+                f"video/x-raw,width={target_w},height={target_h}",
+                "!",
+            ]
+
         cmd = [
             gst,
             "-q",
             "filesrc",
             f"location={Path(video_path).resolve()}",
             "!",
-            "decodebin",
+            "qtdemux",
+            "name=demux",
+            "demux.video_0",
             "!",
-            "videoconvert",
+            "queue",
+            "!",
+            "decodebin",
             "!",
             "videorate",
             "!",
             f"video/x-raw,framerate={fps_int}/1",
             "!",
+            "videoconvert",
+            "!",
+            *scale_pipeline,
             "jpegenc",
             "quality=90",
             "!",
             "multifilesink",
             f"location={out_pattern}",
         ]
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180, check=False)
         if proc.returncode != 0:
-            raise RuntimeError(f"GStreamer frame extraction failed: {proc.stderr.strip()}")
+            # Fallback for non-MP4/QuickTime containers
+            fallback_cmd = [
+                gst,
+                "-q",
+                "filesrc",
+                f"location={Path(video_path).resolve()}",
+                "!",
+                "decodebin",
+                "!",
+                "videorate",
+                "!",
+                f"video/x-raw,framerate={fps_int}/1",
+                "!",
+                "videoconvert",
+                "!",
+                "jpegenc",
+                "quality=90",
+                "!",
+                "multifilesink",
+                f"location={out_pattern}",
+            ]
+            proc = subprocess.run(fallback_cmd, capture_output=True, text=True, timeout=180, check=False)
+            if proc.returncode != 0:
+                raise RuntimeError(f"GStreamer frame extraction failed: {proc.stderr.strip()}")
         frame_files = sorted(sample_dir.glob("frame_*.jpg"))
         if not frame_files:
             raise RuntimeError(f"GStreamer extracted zero frames from {video_path}")

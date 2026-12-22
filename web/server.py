@@ -22,7 +22,7 @@ import re
 import shutil
 import tempfile
 import threading
-from typing import Iterator, Literal, Optional
+from typing import Any, Iterator, Literal, Optional
 import uuid
 
 from fastapi import FastAPI, File, HTTPException, Request, Response, UploadFile, status
@@ -73,6 +73,9 @@ class ReviewJobResponse(BaseModel):
     stage: str
     engine: Optional[str] = None
     duration_sec: Optional[float] = None
+    cost_usd: Optional[float] = Field(default=None, ge=0.0)
+    elapsed_seconds: Optional[float] = Field(default=None, ge=0.0)
+    telemetry: Optional[dict[str, Any]] = None
     created_at: str
     completed_at: Optional[str] = None
     video_url: str
@@ -93,6 +96,9 @@ class _JobRecord:
     stage: str = "Queued for AI review"
     engine: Optional[str] = None
     duration_sec: Optional[float] = None
+    cost_usd: Optional[float] = None
+    elapsed_seconds: Optional[float] = None
+    telemetry: Optional[dict[str, Any]] = None
     created_at: str = field(default_factory=_utc_now_iso)
     completed_at: Optional[str] = None
     issues: list[ReviewIssue] = field(default_factory=list)
@@ -226,6 +232,9 @@ class ReviewJobManager:
                     rec.stage = "Review complete"
                     rec.engine = result.engine
                     rec.duration_sec = result.duration_sec
+                    rec.cost_usd = result.cost_usd
+                    rec.elapsed_seconds = result.elapsed_seconds
+                    rec.telemetry = dict(result.telemetry) if result.telemetry is not None else None
                     rec.issues = list(result.issues)
                     rec.completed_at = _utc_now_iso()
                     rec.error = None
@@ -254,6 +263,9 @@ class ReviewJobManager:
             stage=record.stage,
             engine=record.engine,
             duration_sec=record.duration_sec,
+            cost_usd=record.cost_usd,
+            elapsed_seconds=record.elapsed_seconds,
+            telemetry=record.telemetry,
             created_at=record.created_at,
             completed_at=record.completed_at,
             video_url=f"/api/reviews/{record.id}/video",

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 from dataclasses import dataclass
 import importlib
 import importlib.util
@@ -106,6 +107,15 @@ def resolve_callable(dotted_path: str) -> Callable[..., Any]:
     target: Any = module
     for part in attr_path.split("."):
         target = getattr(target, part)
+    if inspect.isclass(target):
+        instance = target()
+        for method_name in ("run", "review_episode", "review_video", "analyze", "review"):
+            method = getattr(instance, method_name, None)
+            if callable(method):
+                return method
+        raise TypeError(
+            f"Resolved class {dotted_path!r} does not expose a supported review method"
+        )
     if not callable(target):
         raise TypeError(f"Resolved object {dotted_path!r} is not callable")
     return target
@@ -190,6 +200,8 @@ def invoke_reviewer_callable(
 
     t0 = time.perf_counter()
     raw_output = reviewer_fn(cut.video_path, **kwargs)
+    if inspect.isawaitable(raw_output):
+        raw_output = asyncio.run(raw_output)
     elapsed = time.perf_counter() - t0
 
     if isinstance(raw_output, CutPrediction):

@@ -707,7 +707,12 @@ class VisualDefectsAnalyzer:
         sharp_vals = sorted(s.sharpness for s in shots if s.sharpness > 0)
         median_sharp = sharp_vals[len(sharp_vals) // 2] if sharp_vals else 0.0
         for s in shots:
-            if median_sharp > 120.0 and s.sharpness < min(40.0, median_sharp * 0.12) and s.brightness_mean > 15.0:
+            if (
+                median_sharp > 120.0
+                and s.sharpness < min(40.0, median_sharp * 0.12)
+                and s.brightness_mean > 28.0
+                and s.brightness_std > 10.0
+            ):
                 candidates.append(
                     CandidateIssue(
                         time=s.mid_time,
@@ -819,8 +824,12 @@ class AudioDeliveryAnalyzer:
         t0 = time.monotonic()
         candidates: list[CandidateIssue] = []
 
-        # Convert high-precision DSP anomalies directly into grounded candidates
+        # Convert high-precision DSP anomalies directly into grounded candidates.
+        # In offline heuristic mode (no LLM Critic stage), enforce a stricter severity floor
+        # so normal dramatic dialogue/score dynamics do not flood the review with false positives.
         for anom in audio.anomalies:
+            if client.is_offline and anom.kind != "missing_audio" and anom.severity_score < 0.78:
+                continue
             if anom.kind == "missing_audio":
                 sev = IssueSeverity.CRITICAL.value
                 snap = "exact"

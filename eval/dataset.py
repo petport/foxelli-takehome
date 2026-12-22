@@ -784,6 +784,8 @@ def normalize_predicted_issue(
 
     if raw.get("time") is not None:
         time_sec = parse_timecode(raw["time"])
+    elif raw.get("timestamp_sec") is not None:
+        time_sec = parse_timecode(raw["timestamp_sec"])
     elif raw_tc_str is not None:
         time_sec = parse_timecode(raw_tc_str)
     else:
@@ -847,6 +849,16 @@ def parse_cut_prediction_payload(
         raw_issues = list(payload)
         meta_map: Mapping[str, Any] = {}
     elif isinstance(payload, Mapping):
+        if (
+            "issues" not in payload
+            and "notes" not in payload
+            and isinstance(payload.get("result"), Mapping)
+        ):
+            merged_payload = dict(payload["result"])
+            for k, v in payload.items():
+                if k != "result" and k not in merged_payload:
+                    merged_payload[k] = v
+            payload = merged_payload
         if "issues" in payload and isinstance(payload["issues"], Sequence):
             raw_issues = list(payload["issues"])
         elif "notes" in payload and isinstance(payload["notes"], Sequence):

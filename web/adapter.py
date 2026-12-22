@@ -14,12 +14,14 @@ import importlib
 import importlib.util
 import inspect
 import json
+import math
 import os
 import re
 import struct
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Literal, Optional, Protocol, Sequence, Union
 
@@ -311,6 +313,9 @@ class ReviewResult(BaseModel):
 
     engine: str
     duration_sec: float = Field(..., gt=0.0)
+    cost_usd: Optional[float] = Field(default=None, ge=0.0)
+    elapsed_seconds: Optional[float] = Field(default=None, ge=0.0)
+    telemetry: Optional[dict[str, Any]] = None
     issues: list[ReviewIssue] = Field(default_factory=list)
 
 
@@ -372,19 +377,29 @@ class PipelineReviewBackend:
             "review",
             "run",
         )
-        for attr in fn_candidates:
-            target = getattr(module, attr, None)
-            if callable(target) and not inspect.isclass(target):
-                return target
-
         cls_candidates = (
+            "EpisodeReviewPipeline",
             "ReviewPipeline",
             "EpisodeReviewer",
             "VideoReviewer",
             "Pipeline",
             "Reviewer",
         )
-        method_candidates = ("review_episode", "review_video", "review", "analyze", "run")
+        method_candidates = ("run", "review_episode", "review_video", "review", "analyze")
+
+        # If a function candidate was explicitly injected/monkeypatched onto the module,
+        # honor it directly; otherwise prefer EpisodeReviewPipeline when available so full
+        # PipelineOutput cost/latency/pass telemetry is preserved.
+        mod_name = getattr(module, "__name__", None)
+        for attr in fn_candidates:
+            target = getattr(module, attr, None)
+            if callable(target) and not inspect.isclass(target):
+                target_mod = getattr(target, "__module__", None)
+                if not inspect.isclass(getattr(module, "EpisodeReviewPipeline", None)) or (
+                    mod_name and target_mod != mod_name
+                ):
+                    return target
+
         for cls_name in cls_candidates:
             cls_obj = getattr(module, cls_name, None)
             if inspect.isclass(cls_obj):
@@ -393,6 +408,11 @@ class PipelineReviewBackend:
                     method = getattr(instance, method_name, None)
                     if callable(method):
                         return method
+
+        for attr in fn_candidates:
+            target = getattr(module, attr, None)
+            if callable(target) and not inspect.isclass(target):
+                return target
 
         raise ReviewEngineUnavailableError(
             f"No supported review entrypoint found on module {self.module_name!r}"
@@ -483,7 +503,7 @@ class CliReviewBackend:
 
         await _emit_progress(on_progress, 20, "Launching reviewer CLI...")
         module = importlib.import_module(self.module_name)
-        for fn_name in ("review_file", "run_review", "review_video", "analyze_file"):
+        for fn_name in ("review_episode", "review_file", "run_review", "review_video", "analyze_file"):
             fn = getattr(module, fn_name, None)
             if callable(fn):
                 await _emit_progress(on_progress, 45, "Running CLI analysis in-process...")
@@ -825,16 +845,19 @@ class ReviewEngineAdapter:
         probed_duration = probe_mp4_duration_sec(path)
         engine_name, backend = self.resolve_backend()
 
+        t_start = time.monotonic()
         raw_result = await backend.review(
             path,
             duration_sec=probed_duration,
             on_progress=on_progress,
         )
+        measured_elapsed = round(max(0.0, time.monotonic() - t_start), 3)
 
         result = self._normalize_result(
             raw_result,
             engine_name=engine_name,
             probed_duration=probed_duration,
+            fallback_elapsed_seconds=measured_elapsed,
         )
         await _emit_progress(on_progress, 100, "Review completed")
         return result
@@ -845,13 +868,56 @@ class ReviewEngineAdapter:
         *,
         engine_name: str,
         probed_duration: Optional[float],
+        fallback_elapsed_seconds: Optional[float] = None,
     ) -> ReviewResult:
         unwrapped = _unwrap_object(raw_result)
 
         raw_issues: Sequence[Any]
         reported_duration: Optional[float] = None
+        reported_cost_usd: Optional[float] = None
+        reported_elapsed_sec: Optional[float] = None
+        telemetry_dict: Optional[dict[str, Any]] = None
 
         if isinstance(unwrapped, dict):
+            if isinstance(unwrapped.get("telemetry"), dict):
+                telemetry_dict = dict(unwrapped["telemetry"])
+
+            # Support PipelineOutput.diagnostics_dict() shape: {"result": {...}, "telemetry": {...}}
+            if (
+                "issues" not in unwrapped
+                and isinstance(unwrapped.get("result"), dict)
+            ):
+                merged = dict(unwrapped["result"])
+                if telemetry_dict is not None and "telemetry" not in merged:
+                    merged["telemetry"] = telemetry_dict
+                unwrapped = merged
+
+            for cost_key in ("cost_usd", "total_cost_usd", "cost", "estimated_cost_usd"):
+                val = unwrapped.get(cost_key)
+                if val is None and telemetry_dict is not None:
+                    val = telemetry_dict.get(cost_key)
+                if val is not None and not isinstance(val, bool):
+                    try:
+                        fval = float(val)
+                        if math.isfinite(fval) and fval >= 0.0:
+                            reported_cost_usd = round(fval, 6)
+                            break
+                    except (TypeError, ValueError):
+                        pass
+
+            for el_key in ("elapsed_seconds", "total_elapsed_seconds", "duration_seconds", "latency_seconds"):
+                val = unwrapped.get(el_key)
+                if val is None and telemetry_dict is not None:
+                    val = telemetry_dict.get(el_key)
+                if val is not None and not isinstance(val, bool):
+                    try:
+                        fval = float(val)
+                        if math.isfinite(fval) and fval >= 0.0:
+                            reported_elapsed_sec = round(fval, 3)
+                            break
+                    except (TypeError, ValueError):
+                        pass
+
             for dur_key in ("duration_sec", "duration", "video_duration", "length_sec"):
                 if unwrapped.get(dur_key) is not None:
                     try:
@@ -939,9 +1005,18 @@ class ReviewEngineAdapter:
             for idx, it in enumerate(preliminary)
         ]
 
+        final_elapsed = (
+            reported_elapsed_sec
+            if reported_elapsed_sec is not None
+            else fallback_elapsed_seconds
+        )
+
         return ReviewResult(
             engine=engine_name,
             duration_sec=round(final_duration, 3),
+            cost_usd=reported_cost_usd,
+            elapsed_seconds=final_elapsed,
+            telemetry=telemetry_dict,
             issues=validated_issues,
         )
 
@@ -951,10 +1026,10 @@ def _unwrap_object(obj: Any) -> Any:
         return obj
     if isinstance(obj, BaseModel):
         return obj.model_dump()
-    if dataclasses.is_dataclass(obj) and not isinstance(obj, type):
-        return dataclasses.asdict(obj)
     if hasattr(obj, "to_dict") and callable(obj.to_dict):
         return obj.to_dict()
+    if dataclasses.is_dataclass(obj) and not isinstance(obj, type):
+        return dataclasses.asdict(obj)
     if hasattr(obj, "__dict__"):
         return dict(vars(obj))
     return obj

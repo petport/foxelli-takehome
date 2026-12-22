@@ -210,6 +210,14 @@ class TestRunnerAndReport(unittest.TestCase):
                 encoding="utf-8",
             )
 
+            saved_reviewer_mods = {
+                name: mod
+                for name, mod in list(sys.modules.items())
+                if name == "reviewer" or name.startswith("reviewer.")
+            }
+            for name in saved_reviewer_mods:
+                sys.modules.pop(name, None)
+
             sys.path.insert(0, str(tmp_path))
             try:
                 fn, auto_cmd = discover_reviewer_cli()
@@ -225,8 +233,13 @@ class TestRunnerAndReport(unittest.TestCase):
                 self.assertEqual(auto_res.overall_metrics.issues_found, 1)
             finally:
                 sys.path.remove(str(tmp_path))
-                sys.modules.pop("reviewer.cli", None)
-                sys.modules.pop("reviewer", None)
+                for name in [
+                    k
+                    for k in list(sys.modules.keys())
+                    if k == "reviewer" or k.startswith("reviewer.")
+                ]:
+                    sys.modules.pop(name, None)
+                sys.modules.update(saved_reviewer_mods)
 
 
 if __name__ == "__main__":

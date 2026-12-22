@@ -8,6 +8,7 @@ import threading
 import time
 from typing import Any, Optional
 
+import pytest
 from fastapi.testclient import TestClient
 
 from web.adapter import ProgressCallback, ReviewEngineAdapter
@@ -290,7 +291,15 @@ def test_http_byte_range_video_streaming(tmp_path: Path) -> None:
         _wait_for_terminal_job(client, job_id)
 
 
-def test_module_level_app_supports_repeated_lifespan_cycles() -> None:
+def test_module_level_app_supports_repeated_lifespan_cycles(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Use deterministic fixture backend for header-only synthetic MP4 atom bytes
+    monkeypatch.setattr(
+        default_app.state.job_manager,
+        "adapter",
+        ReviewEngineAdapter(mode="fixture", step_delay_sec=0.0),
+    )
     mp4_bytes = build_minimal_mp4_bytes(duration_sec=45.0, mdat_size=1024)
     for idx in range(2):
         with TestClient(default_app) as client:

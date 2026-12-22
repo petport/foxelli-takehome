@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import shutil
 import tempfile
 import time
@@ -53,6 +54,53 @@ class PipelineConfig:
     max_cost_usd: float | None = None
     enable_llm_critic: bool = True
 
+    @classmethod
+    def from_env(cls) -> "PipelineConfig":
+        """Build a PipelineConfig seeded from environment variables when set."""
+        provider = (
+            os.environ.get("REVIEW_PROVIDER")
+            or os.environ.get("REVIEWER_PROVIDER")
+            or "auto"
+        ).strip()
+        model = (
+            os.environ.get("REVIEW_MODEL")
+            or os.environ.get("REVIEWER_MODEL")
+            or None
+        )
+        if model is not None:
+            model = model.strip() or None
+        asr_provider = (
+            os.environ.get("REVIEW_ASR_PROVIDER")
+            or os.environ.get("REVIEWER_ASR_PROVIDER")
+            or "auto"
+        ).strip()
+
+        min_confidence = 0.55
+        raw_conf = os.environ.get("REVIEW_MIN_CONFIDENCE")
+        if raw_conf:
+            try:
+                min_confidence = max(0.0, min(1.0, float(raw_conf)))
+            except ValueError:
+                pass
+
+        max_cost_usd: float | None = None
+        raw_cost = os.environ.get("REVIEW_MAX_COST_USD")
+        if raw_cost:
+            try:
+                parsed_cost = float(raw_cost)
+                if parsed_cost >= 0.0:
+                    max_cost_usd = parsed_cost
+            except ValueError:
+                pass
+
+        return cls(
+            provider=provider,
+            model=model,
+            asr_provider=asr_provider,
+            min_confidence=min_confidence,
+            max_cost_usd=max_cost_usd,
+        )
+
 
 @dataclass
 class PipelineOutput:
@@ -62,6 +110,11 @@ class PipelineOutput:
     telemetry: PipelineTelemetry
     decomposition: DecompositionResult
     audio: AudioAnalysisResult
+
+    def to_dict(self) -> dict:
+        payload = dict(self.result.to_dict())
+        payload["telemetry"] = self.telemetry.to_dict()
+        return payload
 
     def diagnostics_dict(self) -> dict:
         return {
@@ -83,7 +136,7 @@ class EpisodeReviewPipeline:
         transcriber: Transcriber | None = None,
         audio_analyzer_fn: Callable[..., AudioAnalysisResult] | None = None,
     ) -> None:
-        self.config = config or PipelineConfig()
+        self.config = config or PipelineConfig.from_env()
         self.decomposer = decomposer or VideoDecomposer(
             sample_fps=self.config.sample_fps,
             keyframe_max_height=self.config.keyframe_max_height,

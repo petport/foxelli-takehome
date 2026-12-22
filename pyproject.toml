@@ -1,0 +1,52 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "microdrama-episode-reviewer"
+version = "1.0.0"
+description = "Multi-pass AI video decomposition, review engine, strategist benchmark, and 9:16 Episode Inspector web app for vertical microdramas."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "fastapi>=0.110.0,<1.0.0",
+    "uvicorn>=0.29.0,<1.0.0",
+    "python-multipart>=0.0.9,<1.0.0",
+    "pydantic>=2.6.0,<3.0.0",
+    "httpx>=0.27.0,<1.0.0",
+    "Pillow>=10.0.0",
+    "numpy>=1.26.0",
+    "opencv-python-headless>=4.9.0",
+    "requests>=2.31.0",
+    "jsonschema>=4.21.0",
+]
+
+[project.optional-dependencies]
+vlm = [
+    "google-genai>=1.0.0",
+    "openai>=1.40.0",
+    "imageio-ffmpeg>=0.5.1",
+]
+asr = [
+    "faster-whisper>=1.0.0",
+]
+dev = [
+    "pytest>=8.0.0,<9.0.0",
+]
+
+[project.scripts]
+episode-review = "reviewer.cli:main"
+episode-eval = "eval.runner:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["reviewer*", "eval*", "web*"]
+
+[tool.pytest.ini_options]
+testpaths = [
+    "reviewer/tests",
+    "eval/tests",
+    "web/tests",
+    "tests",
+]
+addopts = "-q"
