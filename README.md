@@ -2,7 +2,7 @@
 
 An end-to-end multimodal video review engine, 9:16 Episode Inspector web application, and strategist-note benchmark harness built for vertical AI-generated microdramas (1–2 minute phone episodes).
 
-Instead of sending a raw MP4 to a single vision-language prompt (~20% strategist recall baseline), this system **decomposes the episode into shots, side-by-side cut-boundary grids, recurring character appearance strips, EBU R128 audio DSP timelines, and shot-aligned transcripts** before running **five specialized review passes and a precision-calibrating critic**.
+Instead of sending a raw MP4 to a single vision-language prompt, this system **decomposes the episode into shot boundaries, burns an exact `M:SS.s | S##` timecode HUD onto overlapping 24s video+audio chunks, extracts uncompressed 16 kHz WAV audio + LUFS/WPS-aligned transcripts, and runs three orthogonal multimodal specialists (Audio/Voice Director, Visual Craft/Character Pro Specialist, Microdrama Story/Pacing Director) followed by a precision Critic**.
 
 ---
 
@@ -87,12 +87,14 @@ export OPENAI_API_KEY="your-openai-api-key"
 
 | Variable | Default | Description |
 | :--- | :--- | :--- |
-| `GEMINI_API_KEY` / `GOOGLE_API_KEY` | *(unset)* | Google Gemini API key (enables native vision + audio passes via `gemini-2.5-flash`). |
+| `GEMINI_API_KEY` / `GOOGLE_API_KEY` | *(unset)* | Google Gemini API key (enables native HUD video + uncompressed audio passes via `gemini-3.8-flash` / `gemini-3.1-pro-preview`). |
 | `OPENAI_API_KEY` | *(unset)* | OpenAI API key (enables `gpt-4o` vision passes + Whisper ASR). |
 | `REVIEW_ENGINE_MODE` | `auto` | Web adapter backend: `auto` (`reviewer.pipeline` -> `reviewer.cli` -> `fixture`), `pipeline`, `cli`, or `fixture`. |
 | `REVIEW_PROVIDER` | `auto` | Pipeline VLM provider: `auto`, `gemini`, `openai`, or `offline`. |
-| `REVIEW_MODEL` | *(provider default)* | Optional model override (e.g., `gemini-2.5-flash`, `gemini-2.5-pro`, `gpt-4o`). |
-| `REVIEW_ASR_PROVIDER` | `auto` | Speech-to-text backend: `auto`, `openai`, `faster-whisper`, `gemini`, or `none`. |
+| `REVIEW_MODEL` | `gemini-3.8-flash` | Primary model for audio, story/pacing, global watch, and critic passes. |
+| `REVIEW_VISUAL_MODEL` | *(unset)* | Optional stronger model routed specifically to Visual Craft/Character chunks (e.g., `gemini-3.1-pro-preview`). |
+| `REVIEW_MODE` | `hybrid` | Architecture mode: `hybrid` (HUD video+audio specialists), `stills` (still grids only), or `naive` (single-pass baseline). |
+| `REVIEW_ASR_PROVIDER` | `auto` | Speech-to-text backend: `auto`, `openai`, `faster-whisper`, `gemini` (`gemini-3.5-flash-lite`), or `none`. |
 | `REVIEW_MIN_CONFIDENCE` | `0.55` | Critic confidence cutoff in `[0.0, 1.0]` for filtering low-certainty candidates. |
 | `REVIEW_MAX_COST_USD` | *(unlimited)* | Optional per-episode USD budget cap; remaining passes gracefully switch offline if reached. |
 | `HOST` | `0.0.0.0` | Bind host for the FastAPI/Uvicorn web server. |

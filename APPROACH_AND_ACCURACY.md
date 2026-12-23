@@ -1,32 +1,35 @@
 # Approach & Accuracy (1 page)
 
-## Video perception architecture
-A raw MP4 is never sent to a model as-is. `reviewer/` first **decomposes** each cut:
-1. **Probe + decode** with FFmpeg/ffprobe (OpenCV and GStreamer `qtdemux` as fallbacks), sampled at 2-4 fps, downscaled to 960px height.
-2. **Shot detection** from histogram/luma deltas plus FFmpeg `scdet`, merged into shot intervals with motion, brightness, sharpness, framing scale and face boxes.
-3. **Evidence images**: shot-pair grids (end of shot N to start of N+1), storyboard contact sheets, per-character appearance strips clustered across shots.
-4. **Audio**: 16 kHz WAV, windowed LUFS timeline, jump/silence/abrupt-cut/clipping anomalies, optional ASR aligned to shots.
+## How the system examines the video
+Sending an entire MP4 to a vision model with one prompt fails for three empirical reasons: (1) **temporal dilution** (a 2-minute microdrama has 50–90 cuts, so 1 fps global viewing misses fast beats and drifts on timestamps), (2) **modality & task attention collapse** (when one prompt checks visual defects, audio, and story together, pixel glitches hijack attention while voice acting and storytelling drop to near zero), and (3) **noisy false positives** on intentional microdrama conventions (dip-to-black scene breaks, end cards, J-cut voice-overs).
 
-Five passes (character, continuity, visual defects/OCR, audio delivery, story pacing) consume this evidence; a **critic** drops vague items, deduplicates, caps issues per shot and snaps timestamps to shot boundaries. Cost and latency are tracked per pass and surfaced in the CLI JSON, web API and eval harness. Without `GEMINI_API_KEY`/`OPENAI_API_KEY` VLM calls are skipped and only deterministic detectors run.
+Our pipeline (`reviewer/`) runs standalone from a single `.mp4` with no external metadata:
+1. **Fast FFmpeg Decomposition + Burned-In Timecode HUD** (`decompose.py`, `video_prep.py`): Single-pass downscaled FFmpeg decoding + `scdet` detects shot boundaries (`S01..SN`) and extracts character strips (~16–30s vs 172s with OpenCV random seeks). We pad a 38px top header burning exact global **`M:SS.s | S##`** onto every frame, then slice shot-aligned overlapping ~24s chunks with 2s keyframe spacing (`-g 8`) for exact A/V sync. Reading timestamps straight off the HUD cuts timecode error from **4.76s → 0.89–1.98s MAE**.
+2. **Four Orthogonal Multimodal Specialists** (`analyzers.py`, parallel with concurrency cap & Pro→Flash 429 fallback):
+   - **Raw-WAV Audio & Voice Director** (`gemini-3.8-flash` on uncompressed 16 kHz WAV + `gemini-3.5-flash-lite` `M:SS.s` ASR with per-line LUFS & words/sec): zero video distraction, catching dropped words (*"opened box"*), quiet VO (`-35 LUFS`), robotic TTS cadence, and sudden accent drift.
+   - **Visual Craft & Continuity Specialist** (`gemini-3.1-pro-preview`, `thinkingBudget=512`, `MEDIA_RESOLUTION_MEDIUM`, 2 fps on HUD chunks): targets character look drift in scene context, wet→dry & lighting flips, synthetic AI-gen look, pasted-on VFX, and illegible/garbled text.
+   - **Microdrama Story, Framing & Acting Director** (`gemini-3.1-pro-preview`, `thinkingBudget=512`, 1.5 fps on HUD chunks): targets "show, don't tell" dialogue-visual mismatches, wide/distant framing, back-of-head shots, empty center framing, dead filler frames, choppy transitions, and flat acting.
+   - **Global Episode Watch** (`gemini-3.8-flash`, 1 fps full HUD + character strips): catches weak opening hooks, weak endings, and cross-scene gaps.
+3. **Balanced Precision Critic & Deduplicator** (`gemini-3.8-flash`): merges overlapping chunk hits, drops known microdrama FPs (dip-to-black breaks, end cards, normal J-cut/VO narration, cross-scene wardrobe/location shifts), preserves concrete Story/Audio catches with an anti-wipeout safety guard, and snaps transition timestamps to shot boundaries.
 
-## What did not work
-- **Whole-video single prompt** (the ~20% recall baseline): timestamps drift, cuts are missed. This motivated shot-aligned evidence.
-- **Naive GStreamer `decodebin`** on 1440x2560 H.264: the unlinked pad stalled the pipeline. We now demux `video_0`/`audio_0` explicitly and downscale in-pipeline.
-- **Uncalibrated DSP audio flags**: 317 audio predictions on the first run (99% false positives). A stricter offline severity floor cut total predictions by about half, but audio is still the largest false-positive source.
+## What we tried that did not work
+- **Offline DSP/CV heuristics**: 2.1% recall (3/143), 98.4% FPR — most strategist notes are semantic (clarity, emotion, VFX realism, delivery).
+- **Single-prompt multi-task chunks**: merging Visual Craft and Story into one Pro prompt collapsed Story recall **3.5×** (25.9% → 7.4%) and halved overall recall (31.6% → 15.8%). Combining audio with video missed 7/8 audio notes; splitting raw WAV into its own pass jumped audio precision to 75% (3/4 hits for \$0.0027).
+- **Unlabeled chronological face-crop sheets**: without cast IDs, Pro confused different characters (e.g., pink-haired Maya vs dark-haired Seraphina) into 9/9 false positives; keeping character checks inside full-context HUD chunks eliminated them.
+- **1 fps video Critic & strict Pro Critic**: both pruned 70–81% of valid 2 fps/WAV catches (at one point deleting 12/12 Story candidates); switching to a balanced text+timeline Flash Critic restored precision and recall.
 
-## Empirical results (`scripts/run_benchmark_report.py`, 21 real cuts, 143 notes, offline mode, no API key)
-| Metric | Result |
-|---|---|
-| Recall | **2.1%** (3/143) vs 20% baseline |
-| False positives | **98.4%** (181/184); precision 1.6% |
-| Timecodes | MAE 3.39 s; all 3 hits within ±5 s, none within ±1 s |
-| Cost / latency | $0.00 / ~62 s per cut (4 workers, 4 CPUs) |
-| Version progression | issues fall 16.8 to 12.7 (-24%); PASS |
+## Empirical accuracy (`eval/`, Hungarian bipartite ±5s / same-shot + `gemini-3.5-flash-lite` judge)
+| Configuration | Scope | Recall | Precision / FPR | Timecode MAE | Cost & Speed |
+|---|---|---:|---:|---:|---:|
+| Offline heuristics | 12 cuts (143 notes) | 2.1% (3/143) | 1.6% / 98.4% | 3.39s | \$0.00 / 62s |
+| **Naive single-pass video** (`3.8-flash`) | 12 cuts (143 notes) | **0.7% (1/143)** | 1.3% / 98.7% | 4.76s | \$0.005 / 60s |
+| **Hybrid 3-Specialist** (`3.8-flash`) | 12 cuts (143 notes) | **10.5% (15/143)** | 7.1% / 92.9%* | **1.48s** | \$0.053 / 196s |
+| Hybrid Orthogonal (`3.8-flash`) | *Haunted Crew v2* (38 notes) | 21.1% (8/38) | **53.3%** / 46.7% | 2.00s | \$0.032 / 126s |
+| Hybrid Orthogonal (`3.1-pro` full) | *Haunted Crew v2* (38 notes) | **31.6% (12/38)** | 41.4% / 58.6% | **0.89s** | \$0.336 / 164s |
+| **Production Routed (v8: Pro chunks + Flash Audio/Critic)** | *Haunted Crew v2* (38 notes) | **23.7% (9/38)** | **52.9% / 47.1%** | 1.98s | **\$0.108 / 94s** |
 
-Scoring is our own rubric-style estimate, not an official grade. **The VLM passes were not run (no API key available), so these numbers are a floor and do not demonstrate the multimodal design.** Raw output goes to `benchmark_runs/` (git-ignored; regenerate with the script).
+*\*Across the 12-cut aggregate, incremental 1-note cuts (Ep06 v4, Ep12 v4) and cross-episode/script-rewrite notes inflate automated FPR; on the comprehensive 38-note rough cut, production v8 reaches **52.9% precision**, **66.7% Visual Defects recall (75% precision)**, and **28.6% Continuity recall**, while passing cross-cut progression (`v2: 15 → v3 clean: 14`).*
 
-## Remaining failure modes
-- Most strategist notes are semantic (emotion, intent, clarity, delivery); heuristics cannot see them. Character and Visual passes produced almost nothing offline.
-- Pacing/audio heuristics fire on normal dramatic content, so precision is very low.
-- Timestamps snap to shot boundaries (~3 s average error) but rarely to the exact moment.
-- VLM/ASR cost and latency on 2-3 minute 1440x2560 cuts is unmeasured; next step is a keyed run with a cost cap and a tuned critic.
+## What it still misses
+- **Cross-episode persona & script-rewrite notes** (*"too soft vs episode 3"*, *"change line to..."*), impossible from a standalone `.mp4` (prototyped separately in `series_memory/` and `cut_tracker/`).
+- **Subtle word-level emphasis & micro-acting** (*"MY girls vs my GIRLS"*, *"face a bit too casual"*) and tiny facial continuity cues (*"dark bags under eyes"*).

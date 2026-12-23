@@ -560,7 +560,10 @@ class GeminiAudioTranscriber(Transcriber):
 
     name = "gemini-audio"
 
-    def __init__(self, api_key: str | None = None, model: str = "gemini-2.5-flash") -> None:
+    def __init__(self, api_key: str | None = None, model: str = "gemini-3.5-flash-lite") -> None:
+        from reviewer.env import load_dotenv_if_present
+
+        load_dotenv_if_present()
         self.api_key = api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY", "")
         self.model = model
 
@@ -572,9 +575,11 @@ class GeminiAudioTranscriber(Transcriber):
 
         audio_b64 = base64.b64encode(Path(wav_path).read_bytes()).decode("ascii")
         prompt = (
-            "Transcribe all spoken dialogue and voice-over in this audio with accurate timestamps. "
+            "Transcribe all spoken dialogue and voice-over in this audio with accurate timestamps formatted as M:SS.s "
+            "(for example '0:08.4', '1:16.5', '2:04.2' — never write 116.5 for 1:16.5). "
+            "Preserve exact spoken words verbatim (including dropped words or mispronunciations if audible). "
             "Return ONLY a JSON object: "
-            '{"segments": [{"start": 0.0, "end": 2.5, "text": "..."}]}. '
+            '{"segments": [{"start": "0:01.2", "end": "0:03.5", "text": "..."}]}. '
             "If there is no speech, return {\"segments\": []}."
         )
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
@@ -587,31 +592,63 @@ class GeminiAudioTranscriber(Transcriber):
                     ]
                 }
             ],
-            "generationConfig": {"responseMimeType": "application/json", "temperature": 0.0},
+            "generationConfig": {
+                "responseMimeType": "application/json",
+                "temperature": 0.0,
+                "maxOutputTokens": 4096,
+            },
         }
-        resp = requests.post(url, params={"key": self.api_key}, json=body, timeout=120)
+        resp = requests.post(
+            url,
+            headers={"Content-Type": "application/json", "x-goog-api-key": self.api_key},
+            json=body,
+            timeout=120,
+        )
         resp.raise_for_status()
         data = resp.json()
         usage = data.get("usageMetadata", {})
         in_tok = int(usage.get("promptTokenCount", 0))
-        out_tok = int(usage.get("candidatesTokenCount", 0))
-        # Gemini 2.5 Flash audio input ~$1.00/1M tokens, output ~$2.50/1M tokens
-        cost = round((in_tok * 1.0 + out_tok * 2.5) / 1_000_000.0, 6)
+        out_tok = int(usage.get("candidatesTokenCount", 0)) + int(usage.get("thoughtsTokenCount", 0))
+        # Gemini 3.5 Flash-Lite approximate pricing (~$0.10/1M in, $0.40/1M out)
+        cost = round((in_tok * 0.10 + out_tok * 0.40) / 1_000_000.0, 6)
 
         text_out = ""
         for cand in data.get("candidates", []):
             for part in cand.get("content", {}).get("parts", []):
+                if part.get("thought"):
+                    continue
                 if "text" in part:
                     text_out += part["text"]
-        parsed = json.loads(text_out) if text_out.strip() else {"segments": []}
+        parsed: dict[str, Any] = {"segments": []}
+        if text_out.strip():
+            try:
+                parsed = json.loads(text_out)
+            except json.JSONDecodeError:
+                m = re.search(r"\{[\s\S]*\}", text_out)
+                if m:
+                    parsed = json.loads(m.group(0))
+
+        from reviewer.schema import parse_timecode
+
+        def _parse_ts(val: Any) -> float:
+            if isinstance(val, (int, float)):
+                return max(0.0, float(val))
+            s = str(val or "0").strip()
+            try:
+                return max(0.0, parse_timecode(s))
+            except ValueError:
+                return 0.0
+
         segments: list[TranscriptSegment] = []
         for item in parsed.get("segments", []):
             txt = str(item.get("text", "")).strip()
             if not txt:
                 continue
-            s_t = round(max(0.0, float(item.get("start", 0.0))), 3)
-            e_t = round(max(s_t, float(item.get("end", s_t))), 3)
-            segments.append(TranscriptSegment(start=s_t, end=e_t, text=txt))
+            s_t = round(_parse_ts(item.get("start", 0.0)), 3)
+            e_t = round(max(s_t, _parse_ts(item.get("end", s_t))), 3)
+            if duration_sec > 0.0 and s_t > duration_sec + 1.0:
+                continue
+            segments.append(TranscriptSegment(start=s_t, end=min(e_t, duration_sec) if duration_sec > 0 else e_t, text=txt))
         return segments, cost
 
 

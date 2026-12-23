@@ -22,9 +22,10 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from eval.dataset import BenchmarkDataset, CutPrediction, load_dataset, parse_cut_prediction_payload
-from eval.matcher import MatchConfig, ShotSpan
+from eval.matcher import GeminiLLMJudge, MatchConfig, ShotSpan
 from eval.report import generate_markdown_scorecard
 from eval.runner import filter_cuts, run_benchmark
+from reviewer.env import load_dotenv_if_present
 from reviewer.pipeline import EpisodeReviewPipeline, PipelineConfig
 
 
@@ -67,7 +68,33 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--model",
         default=None,
-        help="Optional VLM model override (e.g. gemini-2.5-flash, gpt-4o).",
+        help="Optional VLM model override (e.g. gemini-3.8-flash, gemini-3.1-pro-preview, gpt-4o).",
+    )
+    parser.add_argument(
+        "--visual-model",
+        default=None,
+        help="Optional stronger model override for Visual Craft chunks (e.g. gemini-3.1-pro-preview).",
+    )
+    parser.add_argument(
+        "--mode",
+        choices=["hybrid", "stills", "naive"],
+        default="hybrid",
+        help="Review architecture mode (default: hybrid).",
+    )
+    parser.add_argument(
+        "--llm-judge",
+        action="store_true",
+        help="Use GeminiLLMJudge (gemini-3.5-flash-lite) for semantic matching against informal strategist notes.",
+    )
+    parser.add_argument(
+        "--judge-model",
+        default="gemini-3.5-flash-lite",
+        help="Gemini model to use when --llm-judge is enabled (default: gemini-3.5-flash-lite).",
+    )
+    parser.add_argument(
+        "--judge-cache",
+        default=str(REPO_ROOT / "benchmark_runs" / "judge_cache.json"),
+        help="Path to disk cache for LLM judge verdicts.",
     )
     parser.add_argument(
         "--asr",
@@ -78,8 +105,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--sample-fps",
         type=float,
-        default=4.0,
-        help="Frame sampling rate (FPS) for video decomposition (default: 4.0).",
+        default=2.0,
+        help="Frame sampling rate (FPS) for video decomposition (default: 2.0).",
     )
     parser.add_argument(
         "--min-confidence",
@@ -198,6 +225,9 @@ def execute_real_benchmark(
     annotated_only: bool = False,
     time_tolerance: float = 5.0,
     workers: int = 4,
+    use_llm_judge: bool = False,
+    judge_model: str = "gemini-3.5-flash-lite",
+    judge_cache: Path | None = None,
 ) -> tuple[Any, dict[str, Any], str]:
     """Run EpisodeReviewPipeline on real MP4 cuts and evaluate against strategist notes."""
     dataset: BenchmarkDataset = load_dataset(examples_dir, video_root=video_root)
@@ -246,7 +276,14 @@ def execute_real_benchmark(
 
     total_wall_sec = round(time.monotonic() - t_suite_start, 3)
 
-    match_cfg = MatchConfig(time_tolerance_seconds=time_tolerance)
+    llm_judge = None
+    if use_llm_judge:
+        llm_judge = GeminiLLMJudge(model=judge_model, cache_path=judge_cache)
+
+    match_cfg = MatchConfig(
+        time_tolerance_seconds=time_tolerance,
+        llm_judge=llm_judge,
+    )
     bench_result = run_benchmark(
         dataset=dataset,
         predictions=predictions_map,
@@ -257,26 +294,34 @@ def execute_real_benchmark(
         config=match_cfg,
     )
 
+    judge_tag = f", judge={judge_model}" if use_llm_judge else ""
     markdown = generate_markdown_scorecard(
         bench_result,
         title=(
             f"AI Episode Reviewer — Empirical Benchmark "
-            f"({pipeline.vlm_client.provider_name}/{pipeline.vlm_client.model_name})"
+            f"({pipeline.vlm_client.provider_name}/{pipeline.vlm_client.model_name}, "
+            f"mode={pipeline_config.review_mode}{judge_tag})"
         ),
     )
 
     full_report = {
         "provider": pipeline.vlm_client.provider_name,
         "model": pipeline.vlm_client.model_name,
+        "review_mode": pipeline_config.review_mode,
+        "llm_judge_model": judge_model if use_llm_judge else None,
         "total_wall_seconds": total_wall_sec,
         "cuts_processed": len(decomposition_stats),
         "benchmark": bench_result.to_dict(),
         "decomposition_per_cut": decomposition_stats,
+        "predictions": {
+            f"{k[0]}/{k[1]}/v{k[2]}": pred.to_dict() for k, pred in predictions_map.items()
+        },
     }
     return bench_result, full_report, markdown
 
 
 def main(argv: list[str] | None = None) -> int:
+    load_dotenv_if_present()
     parser = build_parser()
     args = parser.parse_args(argv)
 
@@ -286,6 +331,8 @@ def main(argv: list[str] | None = None) -> int:
     config = PipelineConfig(
         provider=args.provider,
         model=args.model,
+        visual_model=args.visual_model,
+        review_mode=args.mode,
         asr_provider=args.asr,
         sample_fps=args.sample_fps,
         min_confidence=args.min_confidence,
@@ -303,6 +350,9 @@ def main(argv: list[str] | None = None) -> int:
             annotated_only=args.annotated_only,
             time_tolerance=args.time_tolerance,
             workers=args.workers,
+            use_llm_judge=args.llm_judge,
+            judge_model=args.judge_model,
+            judge_cache=Path(args.judge_cache) if args.judge_cache else None,
         )
     except Exception as exc:
         print(f"Benchmark failed: {exc}", file=sys.stderr)

@@ -895,6 +895,124 @@ class OpenAICompatibleLLMJudge:
         return JudgeVerdict(score=score, match=match, reason=reason)
 
 
+class GeminiLLMJudge:
+    """Fast, low-cost Google Gemini semantic matcher for informal strategist notes vs AI issues.
+
+    Uses ``gemini-3.5-flash-lite`` by default with zero thinking budget and an optional
+    in-memory/disk cache so repeated evaluation runs avoid duplicate API calls.
+    """
+
+    def __init__(
+        self,
+        api_key: str | None = None,
+        *,
+        model: str = "gemini-3.5-flash-lite",
+        timeout_seconds: float = 25.0,
+        cache_path: str | Path | None = None,
+    ) -> None:
+        import os
+
+        self.api_key = api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY", "")
+        if not self.api_key:
+            raise ValueError("GEMINI_API_KEY is required for GeminiLLMJudge")
+        self.model = model
+        self.timeout_seconds = timeout_seconds
+        self.cache_path = Path(cache_path) if cache_path else None
+        self._cache: dict[str, dict[str, Any]] = {}
+        self.calls_made: int = 0
+        self.cache_hits: int = 0
+        if self.cache_path and self.cache_path.is_file():
+            try:
+                loaded = json.loads(self.cache_path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    self._cache = loaded
+            except (OSError, json.JSONDecodeError):
+                self._cache = {}
+
+    def _save_cache(self) -> None:
+        if not self.cache_path:
+            return
+        try:
+            self.cache_path.parent.mkdir(parents=True, exist_ok=True)
+            self.cache_path.write_text(json.dumps(self._cache, indent=2), encoding="utf-8")
+        except OSError:
+            pass
+
+    def __call__(self, note: StrategistNote, pred: PredictedIssue) -> JudgeVerdict:
+        cache_key = f"{note.timecode}|{note.combined_text.strip()}||{pred.timecode}|{pred.description.strip()}"
+        if cache_key in self._cache:
+            self.cache_hits += 1
+            cached = self._cache[cache_key]
+            return JudgeVerdict(
+                score=float(cached["score"]),
+                match=bool(cached["match"]),
+                reason=str(cached.get("reason", "")),
+            )
+
+        prompt = (
+            "You are grading whether an AI video review issue catches the SAME underlying "
+            "video/audio/editorial problem as a human content strategist's quick informal note "
+            "(strategists write fast with typos or shorthand like 'uninvitid?', 'speaks like AI', "
+            "'this frame does nothing', 'wet face now dry').\n\n"
+            f"Strategist note ({note.timecode}, category={note.category}): {note.combined_text}\n"
+            f"AI issue ({pred.timecode}, category={pred.category}, severity={pred.severity}): {pred.description}\n\n"
+            "Rules:\n"
+            "- Note that human strategists write fast shorthand: a 2-4 word note may be a direct correction of a flaw "
+            "(e.g. writing 'opened the box' to fix an audio/script error 'opened box', or 'uninvitid?' for a misspelled/mispronounced word, "
+            "or 'english accent' for an unexpected British accent shift).\n"
+            "- match=true (score 0.70..1.00) if both flag essentially the same defect, moment, or editorial problem.\n"
+            "- match=true (score 0.50..0.69) if the AI clearly identifies the same core issue even with slightly different phrasing or broader scope.\n"
+            "- match=false (score 0.00..0.45) if they point to different issues (even if near the same timestamp).\n"
+            'Respond ONLY with JSON: {"score": <float 0.0..1.0>, "match": <true|false>, "reason": "<brief 1-clause reason>"}'
+        )
+        url = (
+            f"https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{self.model}:generateContent"
+        )
+        payload = json.dumps(
+            {
+                "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                "generationConfig": {
+                    "temperature": 0.0,
+                    "maxOutputTokens": 160,
+                    "responseMimeType": "application/json",
+                },
+            }
+        ).encode("utf-8")
+        req = urllib.request.Request(
+            url,
+            data=payload,
+            headers={
+                "Content-Type": "application/json",
+                "x-goog-api-key": self.api_key,
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        self.calls_made += 1
+
+        text_parts = [
+            str(p.get("text", ""))
+            for cand in data.get("candidates", [])
+            for p in cand.get("content", {}).get("parts", [])
+            if "text" in p
+        ]
+        raw = "\n".join(text_parts).strip()
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError:
+            m = re.search(r"\{[\s\S]*\}", raw)
+            parsed = json.loads(m.group(0)) if m else {"score": 0.0, "match": False, "reason": "parse_error"}
+
+        score = max(0.0, min(1.0, float(parsed.get("score", 0.0))))
+        match = bool(parsed.get("match", score >= 0.5))
+        reason = str(parsed.get("reason", ""))
+        self._cache[cache_key] = {"score": score, "match": match, "reason": reason}
+        self._save_cache()
+        return JudgeVerdict(score=score, match=match, reason=reason)
+
+
 def detect_video_shots(
     video_path: str | Path,
     *,

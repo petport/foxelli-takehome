@@ -11,6 +11,12 @@ services:
         value: auto
       - key: REVIEW_PROVIDER
         value: auto
+      - key: REVIEW_MODEL
+        value: gemini-3.8-flash
+      - key: REVIEW_VISUAL_MODEL
+        value: gemini-3.1-pro-preview
+      - key: REVIEW_MODE
+        value: hybrid
       - key: EPISODE_REVIEW_STORAGE_DIR
         value: /tmp/episode_inspector_uploads
       - key: GEMINI_API_KEY

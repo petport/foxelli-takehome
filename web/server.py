@@ -37,6 +37,13 @@ from web.adapter import (
     probe_mp4_duration_sec,
 )
 
+try:
+    from reviewer.env import load_dotenv_if_present as _load_dotenv_if_present
+
+    _load_dotenv_if_present()
+except Exception:
+    pass
+
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 CHUNK_SIZE = 64 * 1024
 DEFAULT_MAX_UPLOAD_BYTES = 512 * 1024 * 1024  # 512 MiB

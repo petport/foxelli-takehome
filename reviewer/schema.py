@@ -410,6 +410,7 @@ class DecompositionResult:
     character_clusters: list[CharacterCluster]
     work_dir: str
     backend: str
+    face_timeline_sheet_paths: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -421,6 +422,7 @@ class DecompositionResult:
             "grouped_pair_sheet_paths": self.grouped_pair_sheet_paths,
             "contact_sheet_paths": self.contact_sheet_paths,
             "character_clusters": [c.to_dict() for c in self.character_clusters],
+            "face_timeline_sheet_paths": self.face_timeline_sheet_paths,
         }
 
 

@@ -215,7 +215,7 @@ def parse_ffmpeg_scdet_output(stderr_text: str) -> list[tuple[float, float]]:
 
 
 def detect_ffmpeg_scene_cuts(video_path: str, threshold: float = 12.0) -> list[float]:
-    """Run FFmpeg scdet filter to get fast candidate shot boundary timestamps."""
+    """Run FFmpeg scdet filter on a downscaled stream to get fast candidate shot boundaries."""
     ffmpeg = find_ffmpeg()
     if not ffmpeg:
         return []
@@ -225,7 +225,8 @@ def detect_ffmpeg_scene_cuts(video_path: str, threshold: float = 12.0) -> list[f
         "-i",
         str(video_path),
         "-vf",
-        f"scdet=threshold={threshold}:sc_pass=0",
+        f"fps=8,scale=270:-2,scdet=threshold={threshold}:sc_pass=0",
+        "-an",
         "-f",
         "null",
         "-",
@@ -645,6 +646,86 @@ def _render_character_strip(
     canvas.save(out_path, quality=90)
 
 
+def build_face_timeline_sheets(
+    shots: list[ShotInfo],
+    output_dir: Path,
+    cols: int = 4,
+    rows: int = 3,
+    tile_size: int = 280,
+    max_sheets: int = 3,
+) -> list[str]:
+    """Build chronological high-res character portrait sheets across all face-bearing shots.
+
+    Unlike appearance-clustered strips (which can drop a drifted shot into an orphan 1-shot cluster),
+    chronological portrait sheets place every character appearance side-by-side in episode order so a
+    vision model can directly catch face/identity drift, disappearing eye bags/wounds, wet->dry flips,
+    and within-scene hair/wardrobe breaks.
+    """
+    entries: list[tuple[ShotInfo, str]] = []
+    for shot in shots:
+        if shot.faces:
+            # Pick the largest face crop in the shot
+            best_face = max(shot.faces, key=lambda f: f.area_ratio)
+            if best_face.crop_path and os.path.exists(best_face.crop_path):
+                entries.append((shot, best_face.crop_path))
+                continue
+        # Fallback: include upper-center crop for close_up/medium shots if Haar missed a dark/profile face
+        if shot.shot_scale in {"close_up", "medium"}:
+            mid_kf = _shot_keyframe_path(shot, "mid")
+            if mid_kf and os.path.exists(mid_kf):
+                entries.append((shot, mid_kf))
+
+    if len(entries) < 2:
+        return []
+
+    per_sheet = cols * rows
+    max_tiles = per_sheet * max_sheets
+    if len(entries) > max_tiles:
+        # Uniformly subsample while preserving first and last appearances
+        step = (len(entries) - 1) / float(max_tiles - 1)
+        entries = [entries[int(round(i * step))] for i in range(max_tiles)]
+
+    sheets_dir = output_dir / "face_timeline"
+    sheets_dir.mkdir(parents=True, exist_ok=True)
+    header_h = 30
+    gap = 8
+    sheet_paths: list[str] = []
+
+    for sheet_idx, start_i in enumerate(range(0, len(entries), per_sheet), start=1):
+        chunk = entries[start_i : start_i + per_sheet]
+        actual_rows = math.ceil(len(chunk) / cols)
+        canvas_w = cols * tile_size + (cols + 1) * gap
+        canvas_h = actual_rows * (tile_size + header_h) + (actual_rows + 1) * gap
+        canvas = Image.new("RGB", (canvas_w, canvas_h), (16, 18, 24))
+        draw = ImageDraw.Draw(canvas)
+
+        for idx, (shot, img_path) in enumerate(chunk):
+            r, c = divmod(idx, cols)
+            x = gap + c * (tile_size + gap)
+            y = gap + r * (tile_size + header_h + gap)
+            draw.rectangle([x, y, x + tile_size, y + header_h], fill=(32, 36, 48))
+            label = f"S{shot.shot_id:02d} {format_timecode(shot.mid_time)}"
+            draw.text((x + 8, y + 8), label, fill=(248, 250, 252))
+            try:
+                im = Image.open(img_path).convert("RGB")
+                # Center-crop upper portrait if it's a full vertical frame fallback
+                if im.height > im.width * 1.35:
+                    top_h = int(im.height * 0.65)
+                    im = im.crop((0, 0, im.width, top_h))
+                im.thumbnail((tile_size, tile_size), Image.Resampling.LANCZOS)
+                px = x + (tile_size - im.width) // 2
+                py = y + header_h + (tile_size - im.height) // 2
+                canvas.paste(im, (px, py))
+            except Exception:
+                continue
+
+        out_path = str(sheets_dir / f"face_timeline_{sheet_idx:02d}.jpg")
+        canvas.save(out_path, quality=92)
+        sheet_paths.append(out_path)
+
+    return sheet_paths
+
+
 # --- Adjacent shot-pair comparison grids & episode storyboard contact sheets ---
 
 
@@ -832,23 +913,24 @@ class VideoDecomposer:
         self.min_shot_duration = min_shot_duration
         self.static_motion_threshold = static_motion_threshold
 
-    def decompose(self, video_path: str, work_dir: str) -> DecompositionResult:
+    def decompose(self, video_path: str, work_dir: str, *, build_grids: bool = True) -> DecompositionResult:
         """Run full video decomposition and write visual artifacts under work_dir."""
         work = Path(work_dir)
         work.mkdir(parents=True, exist_ok=True)
         metadata = probe_video(video_path)
 
         ffmpeg = find_ffmpeg()
-        if cv2 is not None and np is not None:
-            backend = "opencv+ffmpeg" if ffmpeg else "opencv"
-            samples, extra_cuts = self._sample_with_opencv(video_path, metadata, use_ffmpeg_scdet=bool(ffmpeg))
-            shots = self._build_shots(metadata, samples, extra_cuts)
-            self._extract_keyframes_opencv_or_ffmpeg(video_path, metadata, shots, work, ffmpeg)
-        elif ffmpeg:
-            backend = "ffmpeg+pillow"
+        if ffmpeg:
+            # Fast single-pass FFmpeg downscaled decode (~15-20x faster than random H.264 OpenCV seeks)
+            backend = "ffmpeg+opencv" if (cv2 is not None and np is not None) else "ffmpeg+pillow"
             samples, extra_cuts, frame_map = self._sample_with_ffmpeg(video_path, metadata, work)
             shots = self._build_shots(metadata, samples, extra_cuts)
-            self._extract_keyframes_ffmpeg(video_path, metadata, shots, work, ffmpeg, fallback_frames=frame_map)
+            self._extract_keyframes_from_map(shots, work, frame_map)
+        elif cv2 is not None and np is not None:
+            backend = "opencv"
+            samples, extra_cuts = self._sample_with_opencv(video_path, metadata, use_ffmpeg_scdet=False)
+            shots = self._build_shots(metadata, samples, extra_cuts)
+            self._extract_keyframes_opencv_or_ffmpeg(video_path, metadata, shots, work, ffmpeg)
         elif find_gstreamer():
             backend = "gstreamer+pillow"
             samples, frame_map = self._sample_with_gstreamer(video_path, metadata, work)
@@ -870,9 +952,15 @@ class VideoDecomposer:
                 shot.shot_scale = scale
 
         character_clusters = cluster_character_detections(shots, work)
-        pair_grids = build_shot_pair_grids(shots, work)
-        grouped_pair_sheets = build_grouped_pair_sheets(pair_grids, work)
-        contact_sheets = build_storyboard_contact_sheets(shots, work)
+        face_timeline_sheets = build_face_timeline_sheets(shots, work)
+        if build_grids:
+            pair_grids = build_shot_pair_grids(shots, work)
+            grouped_pair_sheets = build_grouped_pair_sheets(pair_grids, work)
+            contact_sheets = build_storyboard_contact_sheets(shots, work)
+        else:
+            pair_grids = []
+            grouped_pair_sheets = []
+            contact_sheets = []
 
         return DecompositionResult(
             metadata=metadata,
@@ -883,6 +971,7 @@ class VideoDecomposer:
             character_clusters=character_clusters,
             work_dir=str(work),
             backend=backend,
+            face_timeline_sheet_paths=face_timeline_sheets,
         )
 
     def _sample_with_opencv(
@@ -996,9 +1085,10 @@ class VideoDecomposer:
             "-i",
             str(video_path),
             "-vf",
-            f"fps={self.sample_fps}",
+            f"fps={self.sample_fps},scale=-2:'min({self.keyframe_max_height},ih)'",
+            "-an",
             "-q:v",
-            "3",
+            "4",
             pattern,
         ]
         proc = subprocess.run(cmd, capture_output=True, text=True, check=False)

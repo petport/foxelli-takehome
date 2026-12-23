@@ -8,6 +8,7 @@ import logging
 import sys
 from pathlib import Path
 
+from reviewer.env import load_dotenv_if_present
 from reviewer.pipeline import EpisodeReviewPipeline, PipelineConfig, review_episode
 
 __all__ = [
@@ -43,7 +44,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--model",
         default=None,
-        help="Optional model override (e.g. gemini-2.5-flash, gpt-4o).",
+        help="Optional model override (e.g. gemini-3.8-flash, gemini-3.1-pro-preview, gpt-4o).",
+    )
+    parser.add_argument(
+        "--mode",
+        choices=["hybrid", "stills", "naive"],
+        default="hybrid",
+        help="Review architecture mode: hybrid (HUD video+audio chunks + global + stills + critic), stills, or naive single-pass.",
     )
     parser.add_argument(
         "--asr",
@@ -88,6 +95,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    load_dotenv_if_present()
     parser = build_parser()
     args = parser.parse_args(argv)
 
@@ -105,6 +113,7 @@ def main(argv: list[str] | None = None) -> int:
     config = PipelineConfig(
         provider=args.provider,
         model=args.model,
+        review_mode=args.mode,
         asr_provider=args.asr,
         work_dir=args.work_dir,
         keep_artifacts=bool(args.work_dir),
