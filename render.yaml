@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: microdrama-episode-reviewer
+    name: pport-assignment
     runtime: docker
     dockerfilePath: ./Dockerfile
     plan: standard
