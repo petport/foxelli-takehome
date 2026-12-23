@@ -6,6 +6,8 @@
   const state = {
     reviewId: null,
     job: null,
+    lastCompletedJob: null,
+    recentJobs: [],
     issues: [],
     categories: [],
     durationSec: 0,
@@ -30,7 +32,10 @@
     errorMessage: document.getElementById("error-message"),
     dismissErrorBtn: document.getElementById("dismiss-error-btn"),
     episodeMetaPill: document.getElementById("episode-meta-pill"),
+    backToReviewBtn: document.getElementById("back-to-review-btn"),
     newUploadBtn: document.getElementById("new-upload-btn"),
+    recentReviewsPanel: document.getElementById("recent-reviews-panel"),
+    recentReviewsList: document.getElementById("recent-reviews-list"),
     inspectorWorkspace: document.getElementById("inspector-workspace"),
     video: document.getElementById("episode-video"),
     playPauseBtn: document.getElementById("play-pause-btn"),
@@ -95,9 +100,119 @@
     }
   }
 
+  function setReviewUrlParam(reviewId) {
+    try {
+      const url = new URL(window.location.href);
+      if (reviewId) {
+        url.searchParams.set("review", reviewId);
+      } else {
+        url.searchParams.delete("review");
+      }
+      window.history.replaceState(null, "", url.toString());
+    } catch (_err) {
+      // Ignore history API errors in restricted environments
+    }
+  }
+
+  function renderRecentReviews() {
+    if (!els.recentReviewsPanel || !els.recentReviewsList) return;
+    const items = (state.recentJobs || []).filter((j) => j.status === "completed" || j.status === "processing" || j.status === "queued");
+    els.recentReviewsList.innerHTML = "";
+    if (items.length === 0) {
+      els.recentReviewsPanel.hidden = true;
+      return;
+    }
+
+    els.recentReviewsPanel.hidden = false;
+    for (const job of items) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "recent-review-item";
+      btn.setAttribute("role", "listitem");
+
+      const left = document.createElement("div");
+      left.className = "recent-review-main";
+
+      const nameEl = document.createElement("span");
+      nameEl.className = "recent-review-name";
+      nameEl.textContent = job.filename || "episode.mp4";
+
+      const subEl = document.createElement("span");
+      subEl.className = "recent-review-meta";
+      if (job.status === "completed") {
+        const total = job.summary ? job.summary.total : (job.issues || []).length;
+        const crit = job.summary ? job.summary.critical : 0;
+        const dur = job.duration_sec ? formatTimecode(job.duration_sec) : "";
+        const cost = typeof job.cost_usd === "number" ? ` · $${job.cost_usd.toFixed(2)}` : "";
+        subEl.textContent = `${total} notes (${crit} critical)${dur ? ` · ${dur}` : ""}${cost}`;
+      } else {
+        subEl.textContent = `${job.status} (${job.progress || 0}%)`;
+      }
+
+      left.append(nameEl, subEl);
+
+      const actionEl = document.createElement("span");
+      actionEl.className = "recent-review-action";
+      actionEl.textContent = job.status === "completed" ? "Open" : "Resume";
+
+      btn.append(left, actionEl);
+      btn.addEventListener("click", () => loadReviewById(job.id));
+      els.recentReviewsList.appendChild(btn);
+    }
+  }
+
+  async function refreshRecentReviews() {
+    try {
+      const resp = await fetch("/api/reviews", { headers: { Accept: "application/json" } });
+      if (!resp.ok) return;
+      const jobs = await resp.json();
+      if (Array.isArray(jobs)) {
+        state.recentJobs = jobs;
+        renderRecentReviews();
+      }
+    } catch (_err) {
+      // Non-fatal
+    }
+  }
+
+  async function loadReviewById(reviewId) {
+    if (!reviewId) return;
+    hideError();
+    stopPolling();
+    try {
+      const resp = await fetch(`/api/reviews/${encodeURIComponent(reviewId)}`, {
+        headers: { Accept: "application/json" },
+      });
+      if (!resp.ok) {
+        setReviewUrlParam(null);
+        return;
+      }
+      const job = await resp.json();
+      state.reviewId = job.id;
+      setReviewUrlParam(job.id);
+      if (job.status === "completed") {
+        openInspector(job);
+      } else if (job.status === "queued" || job.status === "processing") {
+        els.uploadSection.hidden = false;
+        els.inspectorWorkspace.hidden = true;
+        els.dropzone.hidden = true;
+        els.progressPanel.hidden = false;
+        els.progressFilename.textContent = job.filename || "episode.mp4";
+        handleJobUpdate(job);
+      } else {
+        showError(job.error || "Previous review failed.");
+      }
+    } catch (_err) {
+      // Ignore network hiccup
+    }
+  }
+
   function resetToUploadView() {
     stopPolling();
     hideError();
+    if (state.job && state.job.status === "completed") {
+      state.lastCompletedJob = state.job;
+    }
     els.video.pause();
     els.video.removeAttribute("src");
     els.video.load();
@@ -109,6 +224,7 @@
     state.severityFilter = "all";
     state.categoryFilter = "all";
     state.pendingSeekSec = null;
+    setReviewUrlParam(null);
 
     els.fileInput.value = "";
     els.dropzone.hidden = false;
@@ -117,6 +233,10 @@
     els.inspectorWorkspace.hidden = true;
     els.newUploadBtn.hidden = true;
     els.episodeMetaPill.hidden = true;
+    if (els.backToReviewBtn) {
+      els.backToReviewBtn.hidden = !state.lastCompletedJob;
+    }
+    refreshRecentReviews();
   }
 
   function isValidMp4File(file) {
@@ -167,6 +287,7 @@
 
       if (xhr.status >= 200 && xhr.status < 300 && payload && payload.id) {
         state.reviewId = payload.id;
+        setReviewUrlParam(payload.id);
         handleJobUpdate(payload);
       } else {
         const detail = (payload && payload.detail) || `Upload failed (HTTP ${xhr.status}).`;
@@ -246,6 +367,10 @@
   }
 
   function openInspector(job) {
+    state.reviewId = job.id;
+    state.job = job;
+    state.lastCompletedJob = job;
+    setReviewUrlParam(job.id);
     state.issues = Array.isArray(job.issues) ? job.issues : [];
     state.durationSec = Number(job.duration_sec) || 0;
     state.selectedIssueId = null;
@@ -264,6 +389,9 @@
     els.uploadSection.hidden = true;
     els.inspectorWorkspace.hidden = false;
     els.newUploadBtn.hidden = false;
+    if (els.backToReviewBtn) {
+      els.backToReviewBtn.hidden = true;
+    }
 
     const engineBadge = job.engine ? ` · ${job.engine}` : "";
     els.episodeMetaPill.textContent = `${job.filename}${engineBadge}`;
@@ -534,6 +662,13 @@
 
     els.dismissErrorBtn.addEventListener("click", hideError);
     els.newUploadBtn.addEventListener("click", resetToUploadView);
+    if (els.backToReviewBtn) {
+      els.backToReviewBtn.addEventListener("click", () => {
+        if (state.lastCompletedJob) {
+          openInspector(state.lastCompletedJob);
+        }
+      });
+    }
 
     // Severity filter buttons
     els.severityFilters.addEventListener("click", (evt) => {
@@ -598,4 +733,9 @@
   }
 
   bindEvents();
+  const initialReviewId = new URLSearchParams(window.location.search).get("review");
+  if (initialReviewId) {
+    loadReviewById(initialReviewId);
+  }
+  refreshRecentReviews();
 })();

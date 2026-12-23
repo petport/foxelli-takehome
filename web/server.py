@@ -16,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+import json
 import os
 from pathlib import Path
 import re
@@ -143,7 +144,65 @@ class ReviewJobManager:
         self._lock = threading.RLock()
         self._jobs: dict[str, _JobRecord] = {}
         self._executor: Optional[ThreadPoolExecutor] = None
+        self._load_persisted_jobs()
         self._ensure_executor()
+
+    def _job_meta_path(self, job_id: str) -> Path:
+        return self.storage_dir / job_id / "review.json"
+
+    def _persist_record(self, record: _JobRecord) -> None:
+        try:
+            meta_path = self._job_meta_path(record.id)
+            meta_path.parent.mkdir(parents=True, exist_ok=True)
+            payload = self._to_response(record).model_dump(mode="json")
+            tmp_path = meta_path.with_suffix(".json.tmp")
+            tmp_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+            tmp_path.replace(meta_path)
+        except OSError:
+            pass
+
+    def _load_persisted_jobs(self) -> None:
+        if not self.storage_dir.is_dir():
+            return
+        for entry in self.storage_dir.iterdir():
+            if not entry.is_dir() or not _SAFE_ID_RE.match(entry.name):
+                continue
+            video_path = entry / "episode.mp4"
+            meta_path = entry / "review.json"
+            if not video_path.is_file() or not meta_path.is_file():
+                continue
+            try:
+                raw = json.loads(meta_path.read_text(encoding="utf-8"))
+                parsed = ReviewJobResponse.model_validate(raw)
+                if parsed.id != entry.name:
+                    continue
+                status_val = parsed.status
+                stage_val = parsed.stage
+                error_val = parsed.error
+                if status_val in ("queued", "processing"):
+                    status_val = "failed"
+                    stage_val = "Review interrupted by server restart"
+                    error_val = error_val or "Server restarted before review completed."
+                self._jobs[parsed.id] = _JobRecord(
+                    id=parsed.id,
+                    filename=parsed.filename,
+                    video_path=video_path,
+                    file_size=video_path.stat().st_size,
+                    status=status_val,
+                    progress=parsed.progress,
+                    stage=stage_val,
+                    engine=parsed.engine,
+                    duration_sec=parsed.duration_sec,
+                    cost_usd=parsed.cost_usd,
+                    elapsed_seconds=parsed.elapsed_seconds,
+                    telemetry=parsed.telemetry,
+                    created_at=parsed.created_at,
+                    completed_at=parsed.completed_at,
+                    issues=list(parsed.issues),
+                    error=error_val,
+                )
+            except Exception:  # noqa: BLE001
+                continue
 
     def _ensure_executor(self) -> ThreadPoolExecutor:
         with self._lock:
@@ -175,10 +234,21 @@ class ReviewJobManager:
         )
         with self._lock:
             self._jobs[job_id] = record
+            self._persist_record(record)
             snapshot = self._to_response(record)
 
         self._ensure_executor().submit(self._run_job_thread, job_id)
         return snapshot
+
+    def list_jobs(self, *, limit: int = 25) -> list[ReviewJobResponse]:
+        with self._lock:
+            records = [
+                rec
+                for rec in self._jobs.values()
+                if rec.video_path.is_file()
+            ]
+            records.sort(key=lambda r: r.created_at, reverse=True)
+            return [self._to_response(rec) for rec in records[: max(1, limit)]]
 
     def get_job(self, job_id: str) -> Optional[ReviewJobResponse]:
         if not _SAFE_ID_RE.match(job_id):
@@ -245,6 +315,7 @@ class ReviewJobManager:
                     rec.issues = list(result.issues)
                     rec.completed_at = _utc_now_iso()
                     rec.error = None
+                    self._persist_record(rec)
         except Exception as exc:  # noqa: BLE001
             with self._lock:
                 rec = self._jobs.get(job_id)
@@ -253,6 +324,7 @@ class ReviewJobManager:
                     rec.stage = "Review failed"
                     rec.completed_at = _utc_now_iso()
                     rec.error = str(exc) or type(exc).__name__
+                    self._persist_record(rec)
 
     @staticmethod
     def _to_response(record: _JobRecord) -> ReviewJobResponse:
@@ -453,6 +525,10 @@ def create_app(
             file_size=total_bytes,
             duration_sec=duration_sec,
         )
+
+    @application.get("/api/reviews", response_model=list[ReviewJobResponse])
+    async def list_reviews() -> list[ReviewJobResponse]:
+        return manager.list_jobs()
 
     @application.get("/api/reviews/{review_id}", response_model=ReviewJobResponse)
     async def get_review_status(review_id: str) -> ReviewJobResponse:

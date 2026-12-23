@@ -18,6 +18,9 @@
       </div>
       <div class="topbar-actions">
         <span id="episode-meta-pill" class="meta-pill" hidden></span>
+        <button id="back-to-review-btn" type="button" class="btn btn-secondary" hidden>
+          Back to Last Review
+        </button>
         <button id="new-upload-btn" type="button" class="btn btn-secondary" hidden>
           Upload Another Cut
         </button>
@@ -78,6 +81,14 @@
             <div id="progress-fill" class="progress-fill" style="width: 0%"></div>
           </div>
           <p id="progress-stage" class="progress-stage">Uploading episode...</p>
+        </div>
+
+        <div id="recent-reviews-panel" class="recent-reviews-panel" hidden>
+          <div class="recent-reviews-header">
+            <h3 class="recent-reviews-title">Recent Reviews</h3>
+            <span class="recent-reviews-hint">Click any cut to reopen without re-running</span>
+          </div>
+          <div id="recent-reviews-list" class="recent-reviews-list" role="list"></div>
         </div>
       </section>
 

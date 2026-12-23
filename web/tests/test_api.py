@@ -310,3 +310,47 @@ def test_module_level_app_supports_repeated_lifespan_cycles(
             assert resp.status_code == 202
             done = _wait_for_terminal_job(client, resp.json()["id"])
             assert done["status"] == "completed"
+
+
+def test_list_reviews_and_persistence_across_restart(tmp_path: Path) -> None:
+    storage = tmp_path / "persisted_uploads"
+    mp4_bytes = build_minimal_mp4_bytes(duration_sec=50.0, mdat_size=1024)
+
+    app1 = create_app(
+        storage_dir=storage,
+        adapter=ReviewEngineAdapter(mode="fixture", step_delay_sec=0.0),
+    )
+    with TestClient(app1) as client1:
+        resp = client1.post(
+            "/api/reviews",
+            files={"file": ("saved_cut.mp4", mp4_bytes, "video/mp4")},
+        )
+        assert resp.status_code == 202
+        job_id = resp.json()["id"]
+        done = _wait_for_terminal_job(client1, job_id)
+        assert done["status"] == "completed"
+
+        listing = client1.get("/api/reviews")
+        assert listing.status_code == 200
+        items = listing.json()
+        assert len(items) == 1
+        assert items[0]["id"] == job_id
+        assert items[0]["filename"] == "saved_cut.mp4"
+
+    # Simulate a server restart against the same storage directory
+    app2 = create_app(
+        storage_dir=storage,
+        adapter=ReviewEngineAdapter(mode="fixture", step_delay_sec=0.0),
+    )
+    with TestClient(app2) as client2:
+        listing2 = client2.get("/api/reviews")
+        assert listing2.status_code == 200
+        items2 = listing2.json()
+        assert len(items2) == 1
+        assert items2[0]["id"] == job_id
+        assert items2[0]["status"] == "completed"
+        assert len(items2[0]["issues"]) == len(done["issues"])
+
+        fetched = client2.get(f"/api/reviews/{job_id}")
+        assert fetched.status_code == 200
+        assert fetched.json()["filename"] == "saved_cut.mp4"
