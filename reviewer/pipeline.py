@@ -175,11 +175,23 @@ class EpisodeReviewPipeline:
         self.transcriber = transcriber
         self.audio_analyzer_fn = audio_analyzer_fn or analyze_audio
 
-    def run(self, video_path: str) -> PipelineOutput:
+    def run(
+        self,
+        video_path: str,
+        on_progress: Callable[[int, str], None] | None = None,
+    ) -> PipelineOutput:
         """Execute full episode review on a single MP4 file."""
         video_file = Path(video_path)
         if not video_file.exists():
             raise FileNotFoundError(f"Video file not found: {video_path}")
+
+        def _emit(pct: int, stage: str) -> None:
+            if on_progress is None:
+                return
+            try:
+                on_progress(max(0, min(99, int(pct))), stage)
+            except Exception:  # noqa: BLE001
+                pass
 
         t_start = time.monotonic()
         owns_work_dir = self.config.work_dir is None
@@ -195,7 +207,9 @@ class EpisodeReviewPipeline:
             if self.config.review_mode == "naive" and self.vlm_client.supports_video and not self.vlm_client.is_offline:
                 from reviewer.decompose import probe_video
 
+                _emit(15, "Inspecting video metadata...")
                 meta = probe_video(str(video_file))
+                _emit(30, "Preparing episode video for review...")
                 prepared = prepare_hud_video_assets(
                     str(video_file),
                     work_dir,
@@ -207,12 +221,14 @@ class EpisodeReviewPipeline:
                     chunk_duration=max(300.0, meta.duration + 10.0),
                 )
                 naive_path = prepared.full_hud_path or str(video_file)
+                _emit(55, "Reviewing episode visuals, audio & story...")
                 naive_issues, naive_tel = NaiveWholeVideoAnalyzer().run(
                     naive_path,
                     meta.duration,
                     self.vlm_client,
                     video_fps=1.0,
                 )
+                _emit(95, "Finalizing review notes...")
                 total_elapsed = round(time.monotonic() - t_start, 3)
                 total_cost = round(naive_tel.cost_usd, 6)
                 result = ReviewResult(
@@ -251,6 +267,7 @@ class EpisodeReviewPipeline:
                 )
 
             # Stage 1: Video decomposition
+            _emit(8, "Detecting scene cuts and shot boundaries...")
             t_dec = time.monotonic()
             logger.info("Decomposing video: %s", video_file)
             use_fast_hybrid_decomp = (
@@ -277,6 +294,7 @@ class EpisodeReviewPipeline:
             )
 
             # Stage 2: Audio extraction, DSP metrics & ASR transcript
+            _emit(18, f"Found {len(decomp.shots)} shots — analyzing audio and dialogue...")
             t_aud = time.monotonic()
             asr_provider = "none" if self.vlm_client.is_offline and self.config.asr_provider == "auto" else self.config.asr_provider
             audio_res = self.audio_analyzer_fn(
@@ -353,6 +371,7 @@ class EpisodeReviewPipeline:
                 and not self.vlm_client.is_offline
             )
             if use_native_video:
+                _emit(28, "Preparing episode clips for frame-accurate review...")
                 prepared_assets = prepare_hud_video_assets(
                     str(video_file),
                     work_dir,
@@ -366,6 +385,10 @@ class EpisodeReviewPipeline:
                 )
                 if not prepared_assets.full_hud_path:
                     use_native_video = False
+                else:
+                    _emit(36, f"Prepared {len(prepared_assets.chunks)} clips — starting review checks...")
+            else:
+                _emit(36, "Clips ready — starting review checks...")
 
             if use_native_video and prepared_assets is not None:
                 # Stage 3 (Orthogonal 4-Specialist Pro+Flash Architecture — v7):
@@ -467,6 +490,9 @@ class EpisodeReviewPipeline:
                         )
                     )
 
+                total_tasks = max(1, len(tasks))
+                completed_tasks = 0
+                _emit(39, f"Reviewing visuals, audio & story (0 of {total_tasks} checks done)...")
                 run_parallel = self.config.parallel_passes and (
                     self.config.max_cost_usd is None or self.config.max_cost_usd >= 0.05
                 )
@@ -477,6 +503,12 @@ class EpisodeReviewPipeline:
                         for fut in as_completed(fmap):
                             tname = fmap[fut]
                             ordered[tname] = fut.result()
+                            completed_tasks += 1
+                            pct = 39 + int(round((completed_tasks / total_tasks) * 47))
+                            _emit(
+                                min(86, pct),
+                                f"Reviewing visuals, audio & story ({completed_tasks} of {total_tasks} checks done)...",
+                            )
                     for name, _ in tasks:
                         cands, p_tel = ordered[name]
                         all_candidates.extend(cands)
@@ -490,11 +522,18 @@ class EpisodeReviewPipeline:
                                 self.config.max_cost_usd,
                                 name,
                             )
+                            completed_tasks += 1
                             continue
                         cands, p_tel = fn()
                         all_candidates.extend(cands)
                         pass_telemetries.append(p_tel)
                         running_cost += p_tel.cost_usd
+                        completed_tasks += 1
+                        pct = 39 + int(round((completed_tasks / total_tasks) * 47))
+                        _emit(
+                            min(86, pct),
+                            f"Reviewing visuals, audio & story ({completed_tasks} of {total_tasks} checks done)...",
+                        )
             else:
                 # Stage 3 (Still-Image + Audio Fallback / Offline / Mock Mode)
                 analyzers = [
@@ -504,6 +543,9 @@ class EpisodeReviewPipeline:
                     AudioDeliveryAnalyzer(),
                     StoryPacingAnalyzer(),
                 ]
+                total_analyzers = len(analyzers)
+                done_analyzers = 0
+                _emit(39, f"Reviewing visuals, audio & story (0 of {total_analyzers} checks done)...")
 
                 run_parallel = self.config.parallel_passes and (
                     self.config.max_cost_usd is None or self.config.max_cost_usd >= 0.05
@@ -518,6 +560,12 @@ class EpisodeReviewPipeline:
                         for fut in as_completed(future_map):
                             name = future_map[fut]
                             ordered_results[name] = fut.result()
+                            done_analyzers += 1
+                            pct = 39 + int(round((done_analyzers / total_analyzers) * 47))
+                            _emit(
+                                min(86, pct),
+                                f"Reviewing visuals, audio & story ({done_analyzers} of {total_analyzers} checks done)...",
+                            )
                     for analyzer in analyzers:
                         cands, p_tel = ordered_results[analyzer.name]
                         all_candidates.extend(cands)
@@ -539,8 +587,15 @@ class EpisodeReviewPipeline:
                         all_candidates.extend(cands)
                         pass_telemetries.append(p_tel)
                         running_cost += p_tel.cost_usd
+                        done_analyzers += 1
+                        pct = 39 + int(round((done_analyzers / total_analyzers) * 47))
+                        _emit(
+                            min(86, pct),
+                            f"Reviewing visuals, audio & story ({done_analyzers} of {total_analyzers} checks done)...",
+                        )
 
             # Stage 4: Critic, confidence calibration, deduplication & timestamp snapping
+            _emit(89, "Deduplicating findings and aligning timecodes...")
             # Use balanced Flash Critic (preserves Audio & Story catches without visual-glitch bias)
             critic_client = self.vlm_client
             if self.config.max_cost_usd is not None and running_cost >= self.config.max_cost_usd:
@@ -602,6 +657,10 @@ class EpisodeReviewPipeline:
                 shutil.rmtree(work_dir, ignore_errors=True)
 
 
-def review_episode(video_path: str, config: PipelineConfig | None = None) -> ReviewResult:
+def review_episode(
+    video_path: str,
+    config: PipelineConfig | None = None,
+    on_progress: Callable[[int, str], None] | None = None,
+) -> ReviewResult:
     """Convenience helper that runs the full pipeline and returns the validated ReviewResult."""
-    return EpisodeReviewPipeline(config=config).run(video_path).result
+    return EpisodeReviewPipeline(config=config).run(video_path, on_progress=on_progress).result

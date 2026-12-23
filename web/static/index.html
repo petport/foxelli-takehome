@@ -67,8 +67,17 @@
           hidden
         >
           <div class="progress-header">
-            <span id="progress-filename" class="progress-filename">episode.mp4</span>
-            <span id="progress-percent" class="progress-percent">0%</span>
+            <div class="progress-title-group">
+              <span id="progress-filename" class="progress-filename">episode.mp4</span>
+              <span id="progress-step-badge" class="progress-step-badge">Step 1 of 5</span>
+            </div>
+            <div class="progress-right-meta">
+              <span id="progress-elapsed" class="progress-elapsed">0:00</span>
+              <span id="progress-percent" class="progress-percent">0%</span>
+              <button id="cancel-upload-btn" type="button" class="btn-cancel-upload" hidden>
+                Cancel
+              </button>
+            </div>
           </div>
           <div
             id="progress-bar"
@@ -81,6 +90,48 @@
             <div id="progress-fill" class="progress-fill" style="width: 0%"></div>
           </div>
           <p id="progress-stage" class="progress-stage">Uploading episode...</p>
+
+          <ol id="progress-steps" class="progress-steps" aria-label="Review progress steps">
+            <li class="progress-step" data-step="1" data-state="pending">
+              <span class="step-indicator" aria-hidden="true">1</span>
+              <div class="step-body">
+                <span class="step-label">Uploading episode</span>
+                <span class="step-detail" data-step-detail="1"></span>
+              </div>
+            </li>
+            <li class="progress-step" data-step="2" data-state="pending">
+              <span class="step-indicator" aria-hidden="true">2</span>
+              <div class="step-body">
+                <span class="step-label">Detecting scenes &amp; audio</span>
+                <span class="step-detail" data-step-detail="2"></span>
+              </div>
+            </li>
+            <li class="progress-step" data-step="3" data-state="pending">
+              <span class="step-indicator" aria-hidden="true">3</span>
+              <div class="step-body">
+                <span class="step-label">Preparing clips</span>
+                <span class="step-detail" data-step-detail="3"></span>
+              </div>
+            </li>
+            <li class="progress-step" data-step="4" data-state="pending">
+              <span class="step-indicator" aria-hidden="true">4</span>
+              <div class="step-body">
+                <span class="step-label">Reviewing visuals, audio &amp; story</span>
+                <span class="step-detail" data-step-detail="4"></span>
+              </div>
+            </li>
+            <li class="progress-step" data-step="5" data-state="pending">
+              <span class="step-indicator" aria-hidden="true">5</span>
+              <div class="step-body">
+                <span class="step-label">Finalizing review notes</span>
+                <span class="step-detail" data-step-detail="5"></span>
+              </div>
+            </li>
+          </ol>
+
+          <p class="progress-footnote">
+            Full episode reviews typically take 1–2.5 minutes depending on length.
+          </p>
         </div>
 
         <div id="recent-reviews-panel" class="recent-reviews-panel" hidden>

@@ -425,11 +425,22 @@ class PipelineReviewBackend:
         duration_sec: Optional[float] = None,
         on_progress: Optional[ProgressCallback] = None,
     ) -> Any:
-        await _emit_progress(on_progress, 15, "Initializing reviewer pipeline...")
+        await _emit_progress(on_progress, 5, "Starting episode analysis...")
         module = self._load_module()
         entrypoint = self._resolve_callable(module)
 
+        def _sync_progress_bridge(pct: int, stage_text: str) -> None:
+            if on_progress is None:
+                return
+            maybe_coro = on_progress(pct, stage_text)
+            if inspect.isawaitable(maybe_coro):
+                try:
+                    asyncio.run(maybe_coro)
+                except RuntimeError:
+                    pass
+
         kwargs: dict[str, Any] = {}
+        supports_live_progress = False
         try:
             sig = inspect.signature(entrypoint)
             params = sig.parameters
@@ -437,9 +448,15 @@ class PipelineReviewBackend:
                 p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
             )
             if "on_progress" in params:
-                kwargs["on_progress"] = on_progress
+                kwargs["on_progress"] = (
+                    on_progress if inspect.iscoroutinefunction(entrypoint) else _sync_progress_bridge
+                )
+                supports_live_progress = True
             elif "progress_callback" in params:
-                kwargs["progress_callback"] = on_progress
+                kwargs["progress_callback"] = (
+                    on_progress if inspect.iscoroutinefunction(entrypoint) else _sync_progress_bridge
+                )
+                supports_live_progress = True
             if duration_sec is not None and "duration_sec" in params:
                 kwargs["duration_sec"] = duration_sec
 
@@ -461,7 +478,8 @@ class PipelineReviewBackend:
         except (TypeError, ValueError):
             arg_value = str(video_path)
 
-        await _emit_progress(on_progress, 35, "Analyzing episode shots and continuity...")
+        if not supports_live_progress:
+            await _emit_progress(on_progress, 35, "Reviewing visuals, audio & story...")
         if inspect.iscoroutinefunction(entrypoint):
             result = await entrypoint(arg_value, **kwargs)
         else:
@@ -469,7 +487,7 @@ class PipelineReviewBackend:
             if inspect.isawaitable(result):
                 result = await result
 
-        await _emit_progress(on_progress, 90, "Normalizing detected issues...")
+        await _emit_progress(on_progress, 96, "Formatting final review notes...")
         return result
 
 

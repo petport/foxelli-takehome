@@ -16,6 +16,10 @@
     categoryFilter: "all",
     pollTimer: null,
     pendingSeekSec: null,
+    activeXhr: null,
+    elapsedTimer: null,
+    runStartedAt: null,
+    uploadSizeBytes: 0,
   };
 
   const els = {
@@ -24,10 +28,14 @@
     fileInput: document.getElementById("file-input"),
     progressPanel: document.getElementById("progress-panel"),
     progressFilename: document.getElementById("progress-filename"),
+    progressStepBadge: document.getElementById("progress-step-badge"),
+    progressElapsed: document.getElementById("progress-elapsed"),
     progressPercent: document.getElementById("progress-percent"),
+    cancelUploadBtn: document.getElementById("cancel-upload-btn"),
     progressBar: document.getElementById("progress-bar"),
     progressFill: document.getElementById("progress-fill"),
     progressStage: document.getElementById("progress-stage"),
+    progressSteps: document.getElementById("progress-steps"),
     errorBanner: document.getElementById("error-banner"),
     errorMessage: document.getElementById("error-message"),
     dismissErrorBtn: document.getElementById("dismiss-error-btn"),
@@ -88,6 +96,105 @@
       window.clearTimeout(state.pollTimer);
       state.pollTimer = null;
     }
+  }
+
+  function formatMegabytes(bytes) {
+    return `${(Math.max(0, Number(bytes) || 0) / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  function formatElapsed(ms) {
+    const totalSec = Math.max(0, Math.floor(ms / 1000));
+    const mins = Math.floor(totalSec / 60);
+    const secs = String(totalSec % 60).padStart(2, "0");
+    return `${mins}:${secs}`;
+  }
+
+  function startElapsedTimer(startTimeMs) {
+    stopElapsedTimer();
+    state.runStartedAt = startTimeMs || Date.now();
+    const tick = () => {
+      if (els.progressElapsed && state.runStartedAt) {
+        els.progressElapsed.textContent = formatElapsed(Date.now() - state.runStartedAt);
+      }
+    };
+    tick();
+    state.elapsedTimer = window.setInterval(tick, 1000);
+  }
+
+  function stopElapsedTimer() {
+    if (state.elapsedTimer !== null) {
+      window.clearInterval(state.elapsedTimer);
+      state.elapsedTimer = null;
+    }
+  }
+
+  function resetStepDetails() {
+    if (!els.progressSteps) return;
+    els.progressSteps.querySelectorAll("[data-step-detail]").forEach((el) => {
+      el.textContent = "";
+    });
+  }
+
+  function setStepDetail(stepNum, text) {
+    if (!els.progressSteps) return;
+    const el = els.progressSteps.querySelector(`[data-step-detail="${stepNum}"]`);
+    if (el) {
+      el.textContent = text || "";
+    }
+  }
+
+  function updateProgressSteps(activeStep, { allDone = false } = {}) {
+    if (!els.progressSteps) return;
+    const clampedStep = Math.max(1, Math.min(5, activeStep));
+    if (els.progressStepBadge) {
+      els.progressStepBadge.textContent = allDone ? "Complete" : `Step ${clampedStep} of 5`;
+    }
+    els.progressSteps.querySelectorAll(".progress-step").forEach((li) => {
+      const stepNum = Number(li.dataset.step);
+      const indicator = li.querySelector(".step-indicator");
+      let stepState = "pending";
+      if (allDone || stepNum < clampedStep) {
+        stepState = "done";
+      } else if (stepNum === clampedStep) {
+        stepState = "active";
+      }
+      li.dataset.state = stepState;
+      if (indicator) {
+        indicator.textContent = stepState === "done" ? "✓" : String(stepNum);
+      }
+    });
+  }
+
+  function inferBackendStep(jobProgress, stageText) {
+    const p = Number(jobProgress) || 0;
+    const lower = (stageText || "").toLowerCase();
+    if (p >= 88 || lower.includes("deduplicat") || lower.includes("finaliz") || lower.includes("format") || lower.includes("normaliz")) {
+      return 5;
+    }
+    if (p >= 38 || lower.includes("reviewing") || lower.includes("checks done") || lower.includes("continuity")) {
+      return 4;
+    }
+    if (p >= 25 || lower.includes("clip") || lower.includes("prepar")) {
+      return 3;
+    }
+    return 2;
+  }
+
+  function extractStepDetail(stepNum, stageText) {
+    if (!stageText) return "";
+    if (stepNum === 4) {
+      const match = stageText.match(/(\d+\s+of\s+\d+\s+checks\s+done)/i);
+      if (match) return match[1];
+    }
+    if (stepNum === 2) {
+      const match = stageText.match(/Found\s+\d+\s+shots/i);
+      if (match) return match[0];
+    }
+    if (stepNum === 3) {
+      const match = stageText.match(/Prepared\s+\d+\s+clips/i);
+      if (match) return match[0];
+    }
+    return "";
   }
 
   function setProgress(percent, stageText) {
@@ -198,6 +305,11 @@
         els.dropzone.hidden = true;
         els.progressPanel.hidden = false;
         els.progressFilename.textContent = job.filename || "episode.mp4";
+        if (els.cancelUploadBtn) els.cancelUploadBtn.hidden = true;
+        resetStepDetails();
+        setStepDetail(1, "Uploaded");
+        const createdMs = job.created_at ? Date.parse(job.created_at) : Date.now();
+        startElapsedTimer(Number.isFinite(createdMs) ? createdMs : Date.now());
         handleJobUpdate(job);
       } else {
         showError(job.error || "Previous review failed.");
@@ -207,8 +319,25 @@
     }
   }
 
+  function abortActiveUpload() {
+    if (state.activeXhr) {
+      state.activeXhr.abort();
+      state.activeXhr = null;
+    }
+    stopElapsedTimer();
+    if (els.cancelUploadBtn) els.cancelUploadBtn.hidden = true;
+    els.fileInput.value = "";
+    els.dropzone.hidden = false;
+    els.progressPanel.hidden = true;
+  }
+
   function resetToUploadView() {
     stopPolling();
+    stopElapsedTimer();
+    if (state.activeXhr) {
+      state.activeXhr.abort();
+      state.activeXhr = null;
+    }
     hideError();
     if (state.job && state.job.status === "completed") {
       state.lastCompletedJob = state.job;
@@ -258,26 +387,45 @@
     }
 
     stopPolling();
+    if (state.activeXhr) {
+      state.activeXhr.abort();
+      state.activeXhr = null;
+    }
+    state.uploadSizeBytes = file.size;
+    resetStepDetails();
     els.dropzone.hidden = true;
     els.progressPanel.hidden = false;
     els.progressFilename.textContent = file.name;
-    setProgress(2, "Uploading MP4 episode...");
+    if (els.cancelUploadBtn) els.cancelUploadBtn.hidden = false;
+    startElapsedTimer(Date.now());
+    updateProgressSteps(1);
+    setStepDetail(1, `0.0 / ${formatMegabytes(file.size)}`);
+    setProgress(1, `Uploading episode (0.0 / ${formatMegabytes(file.size)})...`);
 
     const formData = new FormData();
     formData.append("file", file);
 
     const xhr = new XMLHttpRequest();
+    state.activeXhr = xhr;
     xhr.open("POST", "/api/reviews", true);
 
     xhr.upload.addEventListener("progress", (evt) => {
       if (evt.lengthComputable && evt.total > 0) {
         const uploadRatio = evt.loaded / evt.total;
-        const scaledPct = Math.max(2, Math.min(25, Math.round(uploadRatio * 25)));
-        setProgress(scaledPct, "Uploading MP4 episode...");
+        const scaledPct = Math.max(1, Math.min(18, Math.round(uploadRatio * 18)));
+        const mbDetail = `${formatMegabytes(evt.loaded)} / ${formatMegabytes(evt.total)}`;
+        setStepDetail(1, mbDetail);
+        if (evt.loaded >= evt.total) {
+          setProgress(18, "Upload complete — starting episode analysis...");
+        } else {
+          setProgress(scaledPct, `Uploading episode (${mbDetail})...`);
+        }
       }
     });
 
     xhr.addEventListener("load", () => {
+      state.activeXhr = null;
+      if (els.cancelUploadBtn) els.cancelUploadBtn.hidden = true;
       let payload = null;
       try {
         payload = JSON.parse(xhr.responseText);
@@ -287,9 +435,11 @@
 
       if (xhr.status >= 200 && xhr.status < 300 && payload && payload.id) {
         state.reviewId = payload.id;
+        setStepDetail(1, `${formatMegabytes(state.uploadSizeBytes)} uploaded`);
         setReviewUrlParam(payload.id);
         handleJobUpdate(payload);
       } else {
+        stopElapsedTimer();
         const detail = (payload && payload.detail) || `Upload failed (HTTP ${xhr.status}).`;
         els.dropzone.hidden = false;
         els.progressPanel.hidden = true;
@@ -298,9 +448,18 @@
     });
 
     xhr.addEventListener("error", () => {
+      state.activeXhr = null;
+      stopElapsedTimer();
+      if (els.cancelUploadBtn) els.cancelUploadBtn.hidden = true;
       els.dropzone.hidden = false;
       els.progressPanel.hidden = true;
       showError("Network error while uploading the episode.");
+    });
+
+    xhr.addEventListener("abort", () => {
+      state.activeXhr = null;
+      stopElapsedTimer();
+      if (els.cancelUploadBtn) els.cancelUploadBtn.hidden = true;
     });
 
     xhr.send(formData);
@@ -329,8 +488,15 @@
     state.job = job;
 
     if (job.status === "queued" || job.status === "processing") {
-      const mappedPct = Math.max(25, Math.min(98, 25 + Math.round((job.progress || 0) * 0.73)));
-      setProgress(mappedPct, job.stage || "Analyzing episode...");
+      const stageText = job.stage || "Analyzing episode...";
+      const activeStep = inferBackendStep(job.progress, stageText);
+      updateProgressSteps(activeStep);
+      const detail = extractStepDetail(activeStep, stageText);
+      if (detail) {
+        setStepDetail(activeStep, detail);
+      }
+      const mappedPct = Math.max(19, Math.min(99, 18 + Math.round((job.progress || 0) * 0.81)));
+      setProgress(mappedPct, stageText);
       stopPolling();
       state.pollTimer = window.setTimeout(() => pollJobStatus(job.id), POLL_INTERVAL_MS);
       return;
@@ -338,6 +504,7 @@
 
     if (job.status === "failed") {
       stopPolling();
+      stopElapsedTimer();
       els.dropzone.hidden = false;
       els.progressPanel.hidden = true;
       showError(job.error || "Episode review failed.");
@@ -346,6 +513,8 @@
 
     if (job.status === "completed") {
       stopPolling();
+      stopElapsedTimer();
+      updateProgressSteps(5, { allDone: true });
       setProgress(100, "Review complete");
       openInspector(job);
     }
@@ -662,6 +831,9 @@
 
     els.dismissErrorBtn.addEventListener("click", hideError);
     els.newUploadBtn.addEventListener("click", resetToUploadView);
+    if (els.cancelUploadBtn) {
+      els.cancelUploadBtn.addEventListener("click", abortActiveUpload);
+    }
     if (els.backToReviewBtn) {
       els.backToReviewBtn.addEventListener("click", () => {
         if (state.lastCompletedJob) {
