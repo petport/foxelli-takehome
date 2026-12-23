@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from eval.dataset import CutVersion, load_dataset
 from eval.report import format_json_report, generate_markdown_scorecard
@@ -17,6 +18,12 @@ EXAMPLES_DIR = REPO_ROOT / "microdrama-review-examples"
 
 
 class TestRunnerAndReport(unittest.TestCase):
+    def setUp(self) -> None:
+        # Avoid running real FFmpeg shot detection across 2K example MP4s during unit tests.
+        patcher = mock.patch("eval.matcher.detect_video_shots", return_value=())
+        self.addCleanup(patcher.stop)
+        patcher.start()
+
     def test_end_to_end_callable_and_markdown_scorecard_generation(self) -> None:
         ds = load_dataset(EXAMPLES_DIR)
 

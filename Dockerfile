@@ -9,9 +9,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     REVIEW_PROVIDER=auto \
     EPISODE_REVIEW_STORAGE_DIR=/tmp/episode_inspector_uploads
 
-# Install FFmpeg and GStreamer media tools for shot decomposition, frame extraction, and EBU R128 audio DSP
+# Install FFmpeg, DejaVu fonts (for burned-in HUD drawtext), and GStreamer media tools
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
+    fonts-dejavu-core \
+    fontconfig \
     gstreamer1.0-tools \
     gstreamer1.0-plugins-base \
     gstreamer1.0-plugins-good \

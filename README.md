@@ -2,7 +2,7 @@
 
 An end-to-end multimodal video review engine, 9:16 Episode Inspector web application, and strategist-note benchmark harness built for vertical AI-generated microdramas (1–2 minute phone episodes).
 
-Instead of sending a raw MP4 to a single vision-language prompt, this system **decomposes the episode into shot boundaries, burns an exact `M:SS.s | S##` timecode HUD onto overlapping 24s video+audio chunks, extracts uncompressed 16 kHz WAV audio + LUFS/WPS-aligned transcripts, and runs three orthogonal multimodal specialists (Audio/Voice Director, Visual Craft/Character Pro Specialist, Microdrama Story/Pacing Director) followed by a precision Critic**.
+Instead of sending a raw MP4 to a single vision-language prompt, this system **decomposes the episode into shot boundaries, burns an exact `M:SS.s | S##` timecode HUD onto overlapping ~24s video+audio chunks, extracts uncompressed 16 kHz WAV audio + LUFS/WPS-aligned transcripts, and runs four orthogonal multimodal specialists (Raw-WAV Audio/Voice Director, Pro Visual Craft/Continuity, Pro Microdrama Story/Framing Director, and Global Episode Watch) followed by a Balanced Precision Critic**.
 
 ---
 
@@ -10,11 +10,13 @@ Instead of sending a raw MP4 to a single vision-language prompt, this system **d
 
 ```text
 .
-├── reviewer/                   # Multi-pass video decomposition, audio DSP/ASR & VLM review engine
-│   ├── decompose.py            # Shot boundary detection, keyframes, pair grids, character strips
+├── reviewer/                   # Multi-pass video decomposition, HUD encoding, audio DSP/ASR & VLM engine
+│   ├── decompose.py            # Fast single-pass FFmpeg shot detection, keyframes & character strips
+│   ├── video_prep.py           # Burned-in M:SS.s | S## timecode HUD & shot-aligned overlapping chunks
 │   ├── audio.py                # EBU R128 loudness, silence/cut anomalies & Whisper/Gemini ASR
-│   ├── analyzers.py            # 5 specialized multimodal passes + Critic deduplicator/snapper
+│   ├── analyzers.py            # 4 orthogonal multimodal specialists + Balanced Precision Critic
 │   ├── pipeline.py             # EpisodeReviewPipeline orchestrator & cost/latency telemetry
+│   ├── env.py                  # Zero-dependency .env file loader
 │   ├── schema.py               # Canonical M:SS.s timecode formatter & JSON Schema validator
 │   ├── cli.py                  # `python -m reviewer.cli` command-line interface
 │   └── tests/                  # Unit & CLI synthesis tests
@@ -52,7 +54,7 @@ Install **FFmpeg** (recommended primary decoder/audio analyzer) and/or **GStream
 ```bash
 # Ubuntu / Debian
 sudo apt-get update && sudo apt-get install -y \
-  ffmpeg \
+  ffmpeg fonts-dejavu-core fontconfig \
   gstreamer1.0-tools gstreamer1.0-plugins-base \
   gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
 
@@ -73,12 +75,12 @@ pip install -e ".[vlm,dev]"
 ```
 
 ### 3. Configure API Credentials (Optional)
-Copy `.env.example` or export a multimodal provider key. When `GEMINI_API_KEY` or `OPENAI_API_KEY` is present, the pipeline runs full VLM + deterministic multimodal passes; when omitted, it runs cleanly in zero-cost **offline deterministic/heuristic mode**.
+Copy `.env.example` to `.env` (auto-loaded by `web/server.py` and `reviewer.pipeline`) or export a multimodal provider key. When `GEMINI_API_KEY` or `OPENAI_API_KEY` is present, the pipeline runs full VLM + deterministic multimodal passes; when omitted, it runs cleanly in zero-cost **offline deterministic/heuristic mode**.
 
 ```bash
+cp .env.example .env
+# Then set GEMINI_API_KEY in .env, or export directly:
 export GEMINI_API_KEY="your-gemini-api-key"
-# or
-export OPENAI_API_KEY="your-openai-api-key"
 ```
 
 ---
@@ -91,8 +93,8 @@ export OPENAI_API_KEY="your-openai-api-key"
 | `OPENAI_API_KEY` | *(unset)* | OpenAI API key (enables `gpt-4o` vision passes + Whisper ASR). |
 | `REVIEW_ENGINE_MODE` | `auto` | Web adapter backend: `auto` (`reviewer.pipeline` -> `reviewer.cli` -> `fixture`), `pipeline`, `cli`, or `fixture`. |
 | `REVIEW_PROVIDER` | `auto` | Pipeline VLM provider: `auto`, `gemini`, `openai`, or `offline`. |
-| `REVIEW_MODEL` | `gemini-3.8-flash` | Primary model for audio, story/pacing, global watch, and critic passes. |
-| `REVIEW_VISUAL_MODEL` | *(unset)* | Optional stronger model routed specifically to Visual Craft/Character chunks (e.g., `gemini-3.1-pro-preview`). |
+| `REVIEW_MODEL` | `gemini-3.8-flash` | Primary model for raw-WAV audio, global watch, and critic passes. |
+| `REVIEW_VISUAL_MODEL` | *(unset)* | Optional stronger model routed to Pro Visual Craft & Microdrama Director chunks (e.g., `gemini-3.1-pro-preview`). |
 | `REVIEW_MODE` | `hybrid` | Architecture mode: `hybrid` (HUD video+audio specialists), `stills` (still grids only), or `naive` (single-pass baseline). |
 | `REVIEW_ASR_PROVIDER` | `auto` | Speech-to-text backend: `auto`, `openai`, `faster-whisper`, `gemini` (`gemini-3.5-flash-lite`), or `none`. |
 | `REVIEW_MIN_CONFIDENCE` | `0.55` | Critic confidence cutoff in `[0.0, 1.0]` for filtering low-certainty candidates. |
@@ -186,7 +188,7 @@ python scripts/run_benchmark_report.py \
   --output-markdown benchmark_runs/scorecard.md
 ```
 
-*(If running from a git worktree where `.mp4` files reside in a separate folder, pass `--video-root /path/to/microdrama-review-examples` or let auto-discovery locate it.)*
+*(If `.mp4` files are stored outside `microdrama-review-examples/`, pass `--video-root /path/to/videos`.)*
 
 ### 2. Evaluation Harness CLI (`python -m eval`)
 Evaluate precomputed prediction JSONs, an in-process Python callable, or any shell command against the 5 example episodes (21 cuts, 143 strategist notes):

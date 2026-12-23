@@ -3,7 +3,7 @@ services:
     name: microdrama-episode-reviewer
     runtime: docker
     dockerfilePath: ./Dockerfile
-    plan: starter
+    plan: standard
     healthCheckPath: /api/health
     autoDeploy: true
     envVars:
@@ -17,6 +17,8 @@ services:
         value: gemini-3.1-pro-preview
       - key: REVIEW_MODE
         value: hybrid
+      - key: REVIEW_MAX_COST_USD
+        value: "0.40"
       - key: EPISODE_REVIEW_STORAGE_DIR
         value: /tmp/episode_inspector_uploads
       - key: GEMINI_API_KEY
